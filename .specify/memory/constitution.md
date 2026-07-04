@@ -1,12 +1,13 @@
 <!--
 Sync Impact Report:
-- Version Change: 1.0.0 → 1.1.0 (MINOR — 3 new principles added)
+- Version Change: 1.2.0 → 1.3.0 (MINOR — Article IX added for outbound-request/SSRF safety, enabling spec 012 link previews)
 - Modified Principles:
   - Principle II: Security & Authentication Priority (expanded with explicit token-rotation and CSP mandates)
 - Added Principles:
   - Principle VI: Tiered Rate Limiting (New)
   - Principle VII: File Upload Validation & Content Security (New)
   - Principle VIII: Frontend Efficiency & Performance (New)
+  - Principle IX: Outbound Request Safety (SSRF & Link Unfurling) (New — v1.3.0)
 - Added Sections: (none — existing sections preserved)
 - Removed Sections: (none)
 - Templates requiring updates:
@@ -19,6 +20,7 @@ Sync Impact Report:
   - Helmet CSP directives are NOT configured — implementation required
   - SELECT COUNT(*) alongside cursor pagination in user.ts — removal required
   - Frontend like-debounce and N+1 checkIfLiked — implementation required
+  - Outbound SSRF guard for link-preview unfurling — implementation required (spec 012)
 - Standardized sectional comment pattern — requirement added (v1.2.0)
 -->
 
@@ -74,6 +76,10 @@ File uploads via `multer` MUST enforce all three of the following controls — n
 Interactive controls that trigger API calls on rapid user input (e.g., like buttons) MUST implement debounce or throttle logic in the frontend layer. A minimum debounce interval of 500 ms is required to collapse rapid repeated actions into a single API request.
 Paginated data feeds MUST use cursor-based (keyset) pagination exclusively. The server MUST NOT execute `SELECT COUNT(*)` queries alongside cursor-paginated endpoints, as counting large tables defeats the performance benefits of keyset pagination. Total-count metadata, if required by the UI, MUST be derived from the cursor state or omitted.
 
+### IX. Outbound Request Safety (SSRF & Link Unfurling)
+
+Whenever the server initiates an outbound HTTP(S) request to a user-supplied URL (e.g., link-preview unfurling, URL fetching), it MUST defend against Server-Side Request Forgery (SSRF) and resource-exhaustion. The server MUST resolve the hostname and reject any target that resolves to a private, internal, link-local, or cloud-metadata address (including `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16` and other link-local ranges, `::1`, and `fc00::/7`), and MUST re-validate the resolved address after every redirect. Only the `http` and `https` schemes on standard ports (80/443) are permitted. Each request MUST enforce connect/read timeouts, a maximum redirect count, and response size and content-type caps. Such work MUST run asynchronously so that user-facing requests (e.g., sending a message) are never blocked by a slow or malicious target, and any downloaded media (e.g., preview thumbnails) MUST pass the same validation as direct file uploads (Principle VII). On any failure, timeout, or SSRF block, the calling feature MUST degrade gracefully rather than fail the user action.
+
 ## Quality Standards
 
 - **Code Formatting & Linting**: All frontend code MUST pass the `eslint-config-react-app` standard. No code can be merged into the main branch with unresolved linter warnings.
@@ -100,4 +106,4 @@ This Constitution supersedes all other documentation, READMEs, and ad-hoc practi
 
 **Compliance Review**: Every PR MUST pass a constitution compliance check referencing the applicable principle numbers before approval.
 
-**Version**: 1.2.0 | **Ratified**: 2026-03-30 | **Last Amended**: 2026-04-03
+**Version**: 1.3.0 | **Ratified**: 2026-03-30 | **Last Amended**: 2026-07-04

@@ -5,11 +5,20 @@
 **Status**: Draft  
 **Input**: User description: "Enable private one-to-one direct messaging between users in the post-it social app. Users can send text messages, view conversation history, and see their conversation list."
 
+## Clarifications
+
+### Session 2026-07-04
+
+- Q: Should users be able to block messages from non-followers? → A: Out of scope for V1 — any authenticated user may DM any other user; abuse is handled by the existing content-creation rate-limit tier (FR-015) and the Reports feature (spec 008). A per-user block/mute list is deferred.
+- Q: Which message types should V1 support (text, image, link preview)? → A: All three — text is always required; an optional single image attachment may accompany it, and link previews are auto-generated from URLs in the text body. This expands V1 scope and mandates a new constitutional principle on outbound-request/SSRF safety (Article IX, constitution v1.3.0).
+- Q: Is there a maximum conversation limit per user? → A: No hard limit — conversations are created only as a side effect of sending (rate-limited by FR-015), and the inbox stays cursor-paginated so cardinality never degrades listing. A per-user conversation cap is out of scope for v1.
+- Q: What happens to a user's DMs when their account is deleted? → A: Messages are NOT hard-deleted; the deleted user's identity is anonymized to a "[deleted user]" placeholder (ON DELETE SET NULL on both sender_id and recipient_id) and message content remains visible to the surviving participant, preserving their conversation history. The deleted user's own inbox/access is removed with the account.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Send a Private Message (Priority: P1)
 
-An authenticated user composes a text message and sends it privately to one other specific user. The message is recorded with its sender, recipient, content, and an accurate send timestamp, and it becomes part of the ongoing conversation between the two users. Empty messages and messages over the length cap are rejected, and a user can never send a message to themselves.
+An authenticated user composes a message and sends it privately to one other specific user. The message always has text content, may optionally carry a single image attachment, and—if the text contains a URL—gets an auto-generated link preview. The message is recorded with its sender, recipient, payload, and an accurate send timestamp, and becomes part of the ongoing conversation. Empty/over-length text is rejected, and a user can never message themselves.
 
 **Why this priority**: Sending is the single entry point for the entire feature — without the ability to create a message, none of the other capabilities (inbox, history, read receipts, deletion) have any data to act on. This is the MVP foundation.
 
@@ -24,6 +33,8 @@ An authenticated user composes a text message and sends it privately to one othe
 5. **Given** a user attempts to send a message to themselves, **When** the request is processed, **Then** it is rejected and no message is created, enforced at the data layer so the rule cannot be bypassed by any client or code path
 6. **Given** a user attempts to message a non-existent user, **When** the request is processed, **Then** it is rejected with a not-found error and no message is created
 7. **Given** an unauthenticated request attempts to send a message, **When** it reaches the API, **Then** it is rejected
+8. **Given** a user sends a message with a valid single image attachment (≤ 5 MB, allowed MIME verified by magic bytes), **When** the request is processed, **Then** the image is stored and the created message (text + image) is returned in the response
+9. **Given** a user sends a message whose text contains a URL, **When** the message is created, **Then** the message is delivered immediately and a link preview is generated asynchronously and attached when available; if the URL is a private/internal/cloud-metadata target, no fetch occurs and the message is still delivered without a preview
 
 ---
 
@@ -114,12 +125,17 @@ A user can remove a message from their own view. The deletion is private to them
 - What happens when a user has soft-deleted every message in a conversation on their side? That conversation no longer appears in their inbox, because no visible message remains for them.
 - What happens when the same user opens the same conversation from multiple devices at once? Each unread message is marked read exactly once; no double-counting or drift occurs.
 - What happens when a user spams messages? Sending is capped by the existing content-creation rate-limit tier (sourced from configuration) to prevent abuse.
+- What happens when an image attachment exceeds 5 MB or has a disallowed MIME? It is rejected before any storage or message write; magic-byte validation catches mismatched extensions/Content-Type.
+- What happens when a message contains a URL pointing to a private/internal/cloud-metadata IP? No outbound fetch is performed — SSRF protection blocks it; the message is still delivered with its text/image and rendered without a preview.
+- What happens when a link-preview target is slow or unreachable? Message send is never blocked; unfurling runs asynchronously and either completes later or is omitted on failure.
+- What happens with malicious/phishing URLs in V1? There is no URL reputation filtering in V1; abuse is handled by the Reports feature (spec 008) and rate limiting, not by preview generation.
+- What happens to a user's DMs when they delete their account? Their messages are NOT removed; their identity is anonymized to a "[deleted user]" placeholder on every message they were party to (as sender or recipient), and the surviving participant retains the full conversation history. The deleted user's own inbox/access is removed with the account.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: System MUST allow an authenticated user to send a private one-to-one text message to another specific user, storing the sender, recipient, content, and an accurate send timestamp, and returning the created message in the response
+- **FR-001**: System MUST allow an authenticated user to send a private one-to-one message (required text content, optionally with a single image attachment per FR-021) to another specific user, storing the sender, recipient, payload, and an accurate send timestamp, and returning the created message in the response
 - **FR-002**: System MUST reject messages whose content is empty or whitespace-only, and messages whose content exceeds 2000 characters, before any data is written; the length bound is inclusive at 2000. This validation MUST also be enforced at the data layer so the rule cannot be bypassed by any client or code path
 - **FR-003**: System MUST prevent a user from sending a message to themselves, enforced at the data layer so the rule cannot be bypassed by any client or code path
 - **FR-004**: System MUST reject attempts to message a non-existent user with a not-found error before any message is created
@@ -137,12 +153,22 @@ A user can remove a message from their own view. The deletion is private to them
 - **FR-016**: All message write, read-marking, and delete operations MUST run within explicit transactions (with connections released in finally) to preserve referential integrity and keep state consistent under concurrent operations
 - **FR-017**: Message send and delete endpoints MUST be idempotent where specified and MUST respond using the project's standardized response envelope (unified error and success fields)
 - **FR-018**: Real-time push delivery (e.g., websockets) and message notifications are out of scope for v1; clients obtain updates on demand
-- **FR-019**: Group chats, media/attachments, message editing, message reactions, and typing indicators are out of scope for v1
-- **FR-020**: This feature does not introduce or depend on a block/mute system in v1; interactions with any future block feature are deferred
+- **FR-019**: Group chats, message editing, message reactions, typing indicators, video/audio media, and multi-image albums are out of scope for v1. In-scope message payload: required text content (FR-002) plus an optional single image attachment (FR-021); link previews are auto-generated from URLs in the text (FR-023)
+- **FR-020**: System MUST NOT impose follower-graph or block/mute restrictions on DMs in v1 — any authenticated user may DM any other user. Blocking non-followers and a per-user block/mute list are explicitly out of scope; abuse is handled by the existing content-creation rate-limit tier (FR-015) and the Reports feature (spec 008). Interactions with any future block feature are deferred
+- **FR-021**: System MUST allow a message to carry an optional single image attachment alongside its required text content. Image-only messages (empty text) are NOT supported in v1; text content MUST still satisfy FR-002. Multi-image albums and video/audio media are out of scope (FR-019)
+- **FR-022**: Image attachments MUST reuse the existing file-upload controls — magic-byte MIME validation against an explicit allow-list (`image/jpeg`, `image/png`, `image/webp`), a strict 5 MB per-file cap, and path safety — per Constitution Article VII
+- **FR-023**: When a message's text body contains a URL, the system MUST asynchronously generate a link preview (title, description, thumbnail, site name) by fetching the target and parsing Open Graph / Twitter Card / standard `<meta>` tags. Link previews are auto-derived, not chosen by the sender, and message send MUST NOT block on the fetch
+- **FR-024**: Outbound URL fetching for link previews MUST enforce SSRF protection per Constitution Article IX: resolve the hostname and reject private/internal/link-local/cloud-metadata IP ranges (e.g. `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16` incl. cloud metadata, `::1`, `fc00::/7`) and re-validate after each redirect; restrict to `http`/`https` on ports 80/443; enforce connect/read timeouts, a max redirect count, and response size/content-type caps
+- **FR-025**: Downloaded link-preview thumbnails MUST pass the same Article VII image validation (magic bytes, allow-list, size cap) before being stored
+- **FR-026**: System MUST cache link-preview results per URL to avoid re-fetching on repeats, with a defined refresh/staleness policy
+- **FR-027**: If a link-preview fetch fails, times out, or is blocked by SSRF protection, the message MUST still be delivered with its text/image intact and rendered without a preview (graceful degradation)
+- **FR-028**: System MUST NOT impose a per-user conversation limit in v1; conversations are created only as a side effect of sending (capped by FR-015), and the conversation list remains cursor-paginated (FR-006/FR-009) so a large conversation count never degrades listing performance
+- **FR-029**: When a user account is deleted, the system MUST NOT hard-delete their messages. Both message foreign keys (`sender_id`, `recipient_id`) MUST use `ON DELETE SET NULL` so the deleted user's identity is anonymized to a "[deleted user]" placeholder, while message content remains visible to the surviving participant — preserving their conversation history. The deleted user's own inbox and access are removed with the account
 
 ### Key Entities
 
-- **Message**: A private text communication from one user to another, carrying its content, a send timestamp, read state (unread vs. read with a read timestamp), and separate per-user soft-delete flags for the sender and the recipient. Messages are uniquely identified and ordered chronologically within the unordered pair of participants.
+- **Message**: A private communication from one user to another, carrying required text content, an optional single image attachment, and an optional auto-generated link preview; plus a send timestamp, read state (unread vs. read with a read timestamp), and separate per-user soft-delete flags for the sender and the recipient. Messages are uniquely identified and ordered chronologically within the unordered pair of participants.
+- **Link Preview** *(derived, cached)*: Title, description, thumbnail, and site name extracted server-side from a URL found in a message body. Cached per URL so repeats do not trigger re-fetching. Lifecycle is independent of the message — a preview may arrive shortly after the message due to async unfurling, and may be absent on fetch failure/SSRF block.
 - **Conversation** *(derived — not stored as a separate entity in v1)*: The set of messages exchanged between a specific unordered pair of users, surfaced to each user as a single inbox entry with the other participant, the most recent message preview/timestamp, and an unread count.
 
 ## Success Criteria *(mandatory)*
@@ -157,17 +183,24 @@ A user can remove a message from their own view. The deletion is private to them
 - **SC-006**: A soft-deleted message disappears only from the deleting user's view and remains fully visible to the other participant
 - **SC-007**: Unread counts remain accurate after reads, soft deletes, and concurrent opens of the same conversation, with no drift
 - **SC-008**: The conversation-list and message-history endpoints remain responsive at scale, returning the most recent data quickly even for users with a very large number of conversations or very long threads
+- **SC-009**: Users can attach a single validated image (MIME-checked via magic bytes, ≤ 5 MB) and see it render in the conversation within 3 seconds
+- **SC-010**: Messages containing a URL render a link preview when one is available, and an SSRF attempt (e.g. a URL pointing to cloud metadata or an internal/private IP) is always blocked and never triggers an outbound fetch
+- **SC-011**: A link-preview fetch failure or timeout never blocks or fails message delivery — the message renders with text/image intact and no preview
 
 ## Assumptions
 
-- DMs are one-to-one text only in v1; group chats, media/attachments, message editing, reactions, and typing indicators are out of scope (FR-019).
+- DMs are one-to-one in v1 and support three payload elements: required text content, an optional single image attachment, and an auto-generated link preview for URLs in the text. Group chats, message editing, reactions, typing indicators, video/audio media, and multi-image albums are out of scope (FR-019). Image-only (empty-text) messages are not supported in v1.
+- Outbound link-preview fetching introduces an SSRF surface; it is governed by a new constitutional principle (Article IX — outbound-request/SSRF safety), added in constitution v1.3.0 specifically to accept this V1 scope decision. Image uploads reuse the existing Article VII controls.
+- A constitution amendment (new Article IX, MINOR version bump 1.2.0 → 1.3.0) is required to ratify the SSRF-safety principle before implementation; the spec already references "Articles I–IX".
 - Real-time push delivery (websockets/notifications) is deferred; clients fetch or poll on demand (FR-018).
 - Read receipts are always on for v1; an opt-out setting is not part of this feature.
 - Messages are retained until a user deletes them on their own side; there is no automatic retention window in v1.
 - Conversations are derived from the messages table grouped by the unordered participant pair; no separate conversations table is introduced in v1.
+- There is no per-user conversation limit in v1 (FR-028); the conversation-list query must remain efficient at high cardinality via appropriate indexing (deferred to the plan phase).
 - The existing authentication, rate-limiting, idempotency, and cursor-pagination infrastructure is reused.
 - Per the constitution's pagination rule (Article VIII), the conversation-list and message-history endpoints use cursor-based pagination exclusively and do not execute full-table count queries to compute list size. Per-conversation unread counts are a required derived aggregate for the inbox (not a list-size count) and are computed efficiently; they are derived from read state rather than serving as a total-result count.
 - Per-user soft delete uses separate boolean flags for sender and recipient so each side's visibility is independent; physical/permanent deletion is out of scope for v1.
+- Account deletion is handled via `ON DELETE SET NULL` on both message foreign keys (sender_id, recipient_id): the deleted user is rendered as a "[deleted user]" placeholder while message content is preserved for the surviving participant (FR-029). This satisfies Article IV (graceful cascade, no orphaned data) without destroying the other party's conversation history.
 - "Cannot message self", content non-empty, and the 2000-character cap are enforced at the data layer (CHECK constraints) in addition to application validation, per the tech lead's acceptance criteria, so they cannot be bypassed.
-- This feature does not introduce or depend on a block/mute system in v1 (FR-020).
-- Implementation adheres to the project constitution (Articles I–IX), including raw parameterized SQL via `pg` (Article I), migration-first delivery (Article II), TypeScript strict mode (Article III), transactional integrity (Article IV), RESTful envelope responses (Article V), tiered rate limiting on send (Article VI), and cursor-based pagination with no accompanying `COUNT(*)` (Article VIII).
+- This feature does not introduce or depend on a block/mute system in v1; non-follower blocking and follower-gating are explicitly out of scope — any user may DM any other user (FR-020). Abuse is mitigated via rate limiting (FR-015) and the Reports feature (spec 008).
+- Implementation adheres to the project constitution (Articles I–IX), including raw parameterized SQL via `pg` (Article I), migration-first delivery (Article II), TypeScript strict mode (Article III), transactional integrity (Article IV), RESTful envelope responses (Article V), tiered rate limiting on send (Article VI), image upload validation (Article VII), cursor-based pagination with no accompanying `COUNT(*)` (Article VIII), and outbound-request/SSRF safety for link previews (Article IX).
