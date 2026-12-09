@@ -16,3 +16,8 @@ Thumbs.db
 /.agents/
 /.opencode/
 /docs/spec-kit-database-upgrade/
+
+/.specify/
+
+
+/playbook
