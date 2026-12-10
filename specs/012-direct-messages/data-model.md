@@ -219,6 +219,9 @@ CREATE INDEX IF NOT EXISTS idx_user_blocks_blocked_id
 
 ## State Transitions & Transactional Invariants
 
+> **Timestamp Invariant**: Neither `messages` nor `conversation_user_state` defines an `ON UPDATE` trigger; every `UPDATE` statement against those tables MUST explicitly set `updated_at = CURRENT_TIMESTAMP`.
+> **Lock Ordering Invariant**: Transactions touching both tables MUST always lock `conversation_user_state` (`FOR UPDATE`) **before** `messages` (`FOR UPDATE`) to prevent deadlocks (`40P01`) under concurrent operations.
+
 ### 1. Send Message (`POST /api/messages/:recipientId`)
 Inside `withRetry` + `BEGIN ... COMMIT` (`finally` release):
 1. Check `sender_id !== recipient_id` (and DB `CHECK` enforces as backstop).
@@ -237,26 +240,26 @@ Inside `withRetry` + `BEGIN ... COMMIT` (`finally` release):
 - **Pending Request Guard (`FR-011`, `FR-034`)**: Check viewer's `conversation_user_state.inbox_status`. If `inbox_status = 'request'`, **skip** read-marking completely — previewing a request does NOT mark messages read or emit `read_at`.
 - **Main Inbox (`inbox_status = 'inbox'`)**:
   - Lock viewer's `conversation_user_state` row `FOR UPDATE`.
-  - Update incoming unread messages (`WHERE conversation_key = $1 AND recipient_id = $2 AND is_read = FALSE AND deleted_by_recipient = FALSE` — and for single-message read, `AND message_id = $3`) setting `is_read = TRUE, read_at = COALESCE(read_at, CURRENT_TIMESTAMP)`.
-  - Update `conversation_user_state`: `last_read_message_id`, `last_read_at`, and decrement/reset `unread_count = GREATEST(0, unread_count - updated_count)` (or `0` when marking whole conversation read).
+  - Update incoming unread messages (`WHERE conversation_key = $1 AND recipient_id = $2 AND is_read = FALSE AND deleted_by_recipient = FALSE` — and for single-message read, `AND message_id = $3`) setting `is_read = TRUE, read_at = COALESCE(read_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP`.
+  - Update `conversation_user_state`: `last_read_message_id`, `last_read_at`, `updated_at = CURRENT_TIMESTAMP`, and decrement/reset `unread_count = GREATEST(0, unread_count - updated_count)` (or `0` when marking whole conversation read).
   - Never touches messages where `sender_id = viewer_id` (`FR-011`).
 
 ### 3. Soft Delete (`DELETE /api/messages/:messageId`)
 Inside `withRetry` + `BEGIN ... COMMIT`:
-1. Select message by `message_id` `FOR UPDATE`. If not found → `404`.
-2. Authorize: viewer must match `sender_id` or `recipient_id`. If neither → `403`.
-3. Determine viewer's flag (`deleted_by_sender` or `deleted_by_recipient`).
+1. Select `(message_id, conversation_key, sender_id, recipient_id)` by `message_id` (non-locking) to validate existence (`404` if missing) and participation (`403` if viewer is neither `sender_id` nor `recipient_id`).
+2. Lock viewer's `conversation_user_state` row `FOR UPDATE` first (consistent lock order: `conversation_user_state` → `messages`).
+3. Lock the `messages` row by `message_id` `FOR UPDATE` and check viewer's flag (`deleted_by_sender` or `deleted_by_recipient`):
    - If already `TRUE`, return idempotently (`200`, no-op) (`FR-013`).
-4. Set viewer's delete flag to `TRUE` (never alters `is_read` or `read_at`, `Edge Cases`).
-5. Lock viewer's `conversation_user_state` row `FOR UPDATE`:
+4. Set viewer's delete flag to `TRUE` and `updated_at = CURRENT_TIMESTAMP` (never alters `is_read` or `read_at`, `Edge Cases`).
+5. Update viewer's locked `conversation_user_state` row (`updated_at = CURRENT_TIMESTAMP`):
    - If the message was unread (`is_read = FALSE` and viewer is `recipient_id`), decrement `unread_count = GREATEST(0, unread_count - 1)`.
    - If `last_visible_message_id = message_id`, query the latest remaining visible message for `(viewer_id, conversation_key)` (`ORDER BY created_at DESC, message_id DESC LIMIT 1`) and update `last_visible_message_id` / `last_visible_message_at` (setting both to `NULL` if none remain, hiding the conversation from the inbox per `FR-014`).
 
 ### 4. Message Request Accept / Decline (`FR-034`)
 - **Accept (`POST /api/messages/requests/:userId/accept`)**:
-  - Locks viewer's `conversation_user_state` row (`inbox_status = 'request'`), updates `inbox_status = 'inbox'`, marks incoming non-deleted unread messages as read (`is_read = TRUE, read_at = CURRENT_TIMESTAMP`), resets `unread_count = 0`, and sets `last_read_message_id` / `last_read_at`.
+  - Locks viewer's `conversation_user_state` row (`inbox_status = 'request'`), updates `inbox_status = 'inbox'`, marks incoming non-deleted unread messages as read (`is_read = TRUE, read_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP`), resets `unread_count = 0`, and sets `last_read_message_id`, `last_read_at`, and `updated_at = CURRENT_TIMESTAMP`.
 - **Decline (`POST /api/messages/requests/:userId/decline`)**:
-  - Locks viewer's `conversation_user_state` row (`inbox_status = 'request'`), sets `deleted_by_recipient = TRUE` on all incoming messages in that `conversation_key` where `recipient_id = viewer_id AND deleted_by_recipient = FALSE`, resets `unread_count = 0`, and recomputes `last_visible_message_id` / `last_visible_message_at` (`NULL` if no sent messages exist). Keeps `inbox_status = 'request'` so future non-blocked DMs continue routing to Requests.
+  - Locks viewer's `conversation_user_state` row (`inbox_status = 'request'`), sets `deleted_by_recipient = TRUE, updated_at = CURRENT_TIMESTAMP` on all incoming messages in that `conversation_key` where `recipient_id = viewer_id AND deleted_by_recipient = FALSE`, resets `unread_count = 0`, sets `updated_at = CURRENT_TIMESTAMP`, and recomputes `last_visible_message_id` / `last_visible_message_at` (`NULL` if no sent messages exist). Keeps `inbox_status = 'request'` so future non-blocked DMs continue routing to Requests.
 
 ### 5. Account Deletion (`FR-029`)
 - PostgreSQL FK cascades handle deletion atomically when a row in `users` is deleted:

@@ -116,7 +116,7 @@ export type TBlockEntry = {
   - `404`: Recipient user does not exist
   - `409`: Concurrent in-flight `Idempotency-Key`
   - `413`: Image exceeds 5 MB limit
-  - `422`: Self-message (`senderId === recipientId`), empty/whitespace-only `content`, or `content.length > 2000`
+  - `422`: Self-message (`senderId === recipientId`), empty/whitespace-only `content`, or `content.length > 2000` (enforced via `express-validator`/`AppError` pre-insert; any DB `23514` fallback is mapped cleanly without leaking constraint names)
   - `429`: `contentCreationLimiter` exceeded (includes `Retry-After`)
 
 ---
@@ -180,7 +180,7 @@ export type TBlockEntry = {
 
 - **Mark Single Message Read**: `PATCH /api/messages/:messageId/read`
   - **Middleware**: `authorize_user` → `validateUUID('messageId', 'Message ID')` → `validationMiddleware`
-  - **Behavior**: Authorizes `recipient_id === viewer` (`403` if viewer is sender or non-party, `404` if not found or deleted by recipient, `409`/`403` if conversation is still `'request'`). Marks read at most once (idempotent).
+  - **Behavior**: Authorizes `recipient_id === viewer` (`403` if viewer is sender or non-party, `404` if not found or deleted by recipient, `403` if conversation is still `'request'`). Marks read at most once (idempotent).
   - **Success (`200 OK`)**: `{ "success": true, "data": { "messageId": string, "isRead": true, "readAt": string } }`
 
 ---
@@ -215,6 +215,6 @@ export type TBlockEntry = {
 - **Route**: `GET /api/messages/media/:namespace/:filename`
 - **Middleware**: `authorize_user` → `validateMediaParams` (`namespace` in `['attachments', 'previews']`, `filename` strictly `<uuidv4>.(jpg|png|webp)`) → `validationMiddleware`
 - **Authorization**:
-  - For `attachments`: verifies authenticated user is `sender_id` (with `deleted_by_sender = FALSE`) OR `recipient_id` (with `deleted_by_recipient = FALSE`) on a `messages` row referencing that `image_url` (`403`/`404` otherwise).
+  - For `attachments`: verifies authenticated user is `sender_id` (with `deleted_by_sender = FALSE`) OR `recipient_id` (with `deleted_by_recipient = FALSE`) on a `messages` row referencing that `image_url` (`404` otherwise, avoiding leaking attachment existence).
   - For `previews`: requires authenticated user (`404` if file missing).
 - **Headers**: `Content-Type` matching file extension, `Cache-Control: private, max-age=86400, immutable`, `X-Content-Type-Options: nosniff`.
