@@ -117,6 +117,22 @@ type TConversationRow = {
   cursor_ts: string;
 };
 
+type TConversationHistoryOptions = {
+  limit?: number;
+  cursor?: string;
+  direction?: 'next' | 'previous';
+};
+
+type TMessageWithPreviewRow = TMessageRow & {
+  cursor_ts: string;
+  lp_id: string | null;
+  lp_url: string | null;
+  lp_title: string | null;
+  lp_description: string | null;
+  lp_site_name: string | null;
+  lp_thumbnail_url: string | null;
+};
+
 // ───── ROW MAPPING HELPERS ──────────────────────────────
 
 function toIsoString(value: Date | string): string {
@@ -519,6 +535,218 @@ export default class MessageModel {
         : undefined
       : parsedCursor && firstRow
         ? encodeCompositeCursor(firstRow.cursor_ts, firstRow.conversation_key)
+        : undefined;
+
+    return {
+      data,
+      pagination: {
+        hasMore,
+        ...(nextCursor !== undefined && { nextCursor }),
+        ...(previousCursor !== undefined && { previousCursor }),
+      },
+    };
+  }
+
+  /**
+   * Fetch visible 1-to-1 message history for a canonical `conversationKey`, ordered oldest-first
+   * (`created_at ASC, message_id ASC`), with backwards keyset pagination into older messages.
+   * On an initial forward load (`direction === 'next'` without `cursor`), atomically marks
+   * incoming non-deleted `'inbox'` messages read (`is_read`, `read_at`, `unread_count = 0`),
+   * while leaving pending `'request'` threads unread.
+   *
+   * @returns Oldest-first page of `TMessage` items with hydrated `linkPreview` and cursors
+   * @throws AppError `403` if caller is not a party to `conversationKey`, or `400` on malformed cursor
+   */
+  async getConversationHistory(
+    viewerId: string,
+    conversationKey: string,
+    options: TConversationHistoryOptions = {},
+  ): Promise<IPaginatedResult<TMessage>> {
+    const canonicalKey = conversationKey.toLowerCase();
+    const parts = canonicalKey.split(':');
+    const normalizedViewer = viewerId.toLowerCase();
+    if (parts.length !== 2 || (parts[0] !== normalizedViewer && parts[1] !== normalizedViewer)) {
+      throw new AppError('You are not authorized to view this conversation', 403);
+    }
+
+    const rawLimit = options.limit ?? DEFAULT_CONVERSATION_LIMIT;
+    const limit = Math.min(Math.max(1, Math.trunc(rawLimit)), MAX_CONVERSATION_LIMIT);
+    const direction = options.direction === 'previous' ? 'previous' : 'next';
+    const parsedCursor = options.cursor ? decodeCompositeCursor(options.cursor) : null;
+
+    // Perform read-on-open only on initial forward load of an accepted 'inbox' thread
+    if (direction === 'next' && !parsedCursor) {
+      await withRetry(
+        async () => {
+          const client: PoolClient = await pool.connect();
+          try {
+            await client.query('BEGIN');
+
+            // Lock conversation_user_state before updating messages (consistent lock order)
+            const stateRes = await client.query<{
+              inbox_status: TInboxStatus;
+              unread_count: number;
+            }>(
+              `SELECT inbox_status, unread_count
+               FROM conversation_user_state
+               WHERE user_id = $1 AND conversation_key = $2
+               FOR UPDATE`,
+              [viewerId, canonicalKey],
+            );
+
+            const state = stateRes.rows[0];
+            if (state && state.inbox_status === 'inbox') {
+              const markedRes = await client.query<{
+                message_id: string;
+                created_at: Date | string;
+              }>(
+                `UPDATE messages
+                 SET is_read = TRUE,
+                     read_at = CURRENT_TIMESTAMP,
+                     updated_at = CURRENT_TIMESTAMP
+                 WHERE conversation_key = $1
+                   AND recipient_id = $2
+                   AND is_read = FALSE
+                   AND deleted_by_recipient = FALSE
+                 RETURNING message_id, created_at`,
+                [canonicalKey, viewerId],
+              );
+
+              if (markedRes.rows.length > 0) {
+                const latestMarked = markedRes.rows.reduce((best, curr) => {
+                  const bestTime = new Date(best.created_at).getTime();
+                  const currTime = new Date(curr.created_at).getTime();
+                  if (currTime !== bestTime) {
+                    return currTime > bestTime ? curr : best;
+                  }
+                  return curr.message_id > best.message_id ? curr : best;
+                });
+
+                await client.query(
+                  `UPDATE conversation_user_state
+                   SET unread_count = 0,
+                       last_read_message_id = $3,
+                       last_read_at = CURRENT_TIMESTAMP,
+                       updated_at = CURRENT_TIMESTAMP
+                   WHERE user_id = $1 AND conversation_key = $2`,
+                  [viewerId, canonicalKey, latestMarked.message_id],
+                );
+              } else if (state.unread_count !== 0) {
+                await client.query(
+                  `UPDATE conversation_user_state
+                   SET unread_count = 0,
+                       updated_at = CURRENT_TIMESTAMP
+                   WHERE user_id = $1 AND conversation_key = $2`,
+                  [viewerId, canonicalKey],
+                );
+              }
+            }
+
+            await client.query('COMMIT');
+          } catch (error) {
+            await client.query('ROLLBACK').catch(() => undefined);
+            throw error;
+          } finally {
+            client.release();
+          }
+        },
+        {
+          signal: shutdownController.signal,
+          requestPath: 'MessageModel.getConversationHistory.markReadOnOpen',
+        },
+      );
+    }
+
+    const params: unknown[] = [canonicalKey, viewerId];
+    let cursorClause = '';
+    const isBackward = direction === 'previous' && Boolean(parsedCursor);
+    const orderClause = isBackward
+      ? 'ORDER BY m.created_at ASC, m.message_id ASC'
+      : 'ORDER BY m.created_at DESC, m.message_id DESC';
+
+    if (parsedCursor) {
+      params.push(parsedCursor.ts, parsedCursor.id);
+      cursorClause = isBackward
+        ? 'AND (m.created_at, m.message_id) > ($3::timestamptz, $4::uuid)'
+        : 'AND (m.created_at, m.message_id) < ($3::timestamptz, $4::uuid)';
+    }
+
+    params.push(limit + 1);
+    const limitParamRef = `$${params.length}`;
+
+    // Use IS DISTINCT FROM so messages remain visible after peer account deletion (NULL FKs)
+    const historyRes: QueryResult<TMessageWithPreviewRow> = await pool.query(
+      `SELECT
+         m.message_id,
+         m.conversation_key,
+         m.sender_id,
+         m.recipient_id,
+         m.content,
+         m.image_url,
+         m.link_preview_id,
+         m.is_read,
+         m.read_at,
+         m.created_at,
+         to_char(
+           m.created_at AT TIME ZONE 'UTC',
+           'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'
+         ) AS cursor_ts,
+         lp.link_preview_id AS lp_id,
+         lp.url AS lp_url,
+         lp.title AS lp_title,
+         lp.description AS lp_description,
+         lp.site_name AS lp_site_name,
+         lp.thumbnail_url AS lp_thumbnail_url
+       FROM messages m
+       LEFT JOIN link_previews lp
+         ON lp.link_preview_id = m.link_preview_id
+       WHERE m.conversation_key = $1
+         AND (m.sender_id IS DISTINCT FROM $2 OR m.deleted_by_sender = FALSE)
+         AND (m.recipient_id IS DISTINCT FROM $2 OR m.deleted_by_recipient = FALSE)
+         ${cursorClause}
+       ${orderClause}
+       LIMIT ${limitParamRef}`,
+      params,
+    );
+
+    const hasMore = historyRes.rows.length > limit;
+    const slicedRows = historyRes.rows.slice(0, limit);
+    if (!isBackward) {
+      slicedRows.reverse();
+    }
+
+    const data: TMessage[] = slicedRows.map((row) => {
+      const linkPreview: TLinkPreview | null =
+        row.lp_id && row.lp_url
+          ? {
+              id: row.lp_id,
+              url: row.lp_url,
+              title: row.lp_title,
+              description: row.lp_description,
+              siteName: row.lp_site_name,
+              thumbnailUrl: row.lp_thumbnail_url,
+            }
+          : null;
+      return mapMessageRow(row, linkPreview);
+    });
+
+    const firstRow = slicedRows[0];
+    const lastRow = slicedRows[slicedRows.length - 1];
+
+    const nextCursor = isBackward
+      ? firstRow
+        ? encodeCompositeCursor(firstRow.cursor_ts, firstRow.message_id)
+        : undefined
+      : hasMore && firstRow
+        ? encodeCompositeCursor(firstRow.cursor_ts, firstRow.message_id)
+        : undefined;
+
+    const previousCursor = isBackward
+      ? hasMore && lastRow
+        ? encodeCompositeCursor(lastRow.cursor_ts, lastRow.message_id)
+        : undefined
+      : parsedCursor && lastRow
+        ? encodeCompositeCursor(lastRow.cursor_ts, lastRow.message_id)
         : undefined;
 
     return {

@@ -7,12 +7,13 @@ import linkPreviewService, {
   normalizeUrl,
 } from '../services/linkPreviewService.js';
 import mediaStorage from '../services/mediaStorage.js';
-import type {
-  TConversation,
-  TDmMediaNamespace,
-  TLinkPreview,
-  TMessage,
-  TSavedMedia,
+import {
+  buildConversationKey,
+  type TDmMediaNamespace,
+  type TLinkPreview,
+  type TMessage,
+  type TSavedMedia,
+  type TConversation,
 } from '../types/message.js';
 import { sendResponse } from '../utilities/response.js';
 import { detectValidatedImageMime } from '../utilities/uploadValidation.js';
@@ -101,7 +102,19 @@ const sendMessage = async (req: ICustomRequest, res: Response, next: NextFunctio
   }
 };
 
-// ───── CONVERSATION LISTS ──────────────────────────────
+// ───── CONVERSATION LISTS & HISTORY ──────────────────────────────
+
+function parsePaginationQuery(req: ICustomRequest): {
+  limit: number;
+  cursor: string | undefined;
+  direction: 'next' | 'previous';
+} {
+  const rawLimit = req.query.limit;
+  const limit = typeof rawLimit === 'number' ? rawLimit : rawLimit ? Number(rawLimit) : 20;
+  const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined;
+  const direction = req.query.direction === 'previous' ? 'previous' : 'next';
+  return { limit, cursor, direction };
+}
 
 /**
  * List the authenticated user's main inbox conversations ordered most-recent-first using
@@ -117,10 +130,7 @@ const getConversations = async (req: ICustomRequest, res: Response, next: NextFu
       return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
     }
 
-    const rawLimit = req.query.limit;
-    const limit = typeof rawLimit === 'number' ? rawLimit : rawLimit ? Number(rawLimit) : 20;
-    const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined;
-    const direction = req.query.direction === 'previous' ? 'previous' : 'next';
+    const { limit, cursor, direction } = parsePaginationQuery(req);
 
     const result = await message_model.getConversations(userId, {
       inboxStatus: 'inbox',
@@ -130,6 +140,62 @@ const getConversations = async (req: ICustomRequest, res: Response, next: NextFu
     });
 
     return sendResponse.success<IPaginatedResult<TConversation>>(res, result, 200);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * Fetch oldest-first message history with a peer user via `conversationKey` derived from
+ * the authenticated caller and `:userId`. Marks incoming `'inbox'` messages read on initial
+ * forward load while leaving pending `'request'` threads unread.
+ *
+ * @route GET /api/messages/:userId
+ * @returns `200` with paginated oldest-first `TMessage[]`; `400` on malformed cursor; `401` if unauthenticated
+ */
+const getConversationByUser = async (req: ICustomRequest, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
+    }
+
+    const { limit, cursor, direction } = parsePaginationQuery(req);
+    const conversationKey = buildConversationKey(userId, req.params.userId);
+    const result = await message_model.getConversationHistory(userId, conversationKey, {
+      limit,
+      cursor,
+      direction,
+    });
+
+    return sendResponse.success<IPaginatedResult<TMessage>>(res, result, 200);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * Fetch oldest-first message history by canonical `conversationKey`, preserving thread access
+ * after a peer deletes their account (`ON DELETE SET NULL`). Enforces participant authorization (`403`).
+ *
+ * @route GET /api/messages/conversations/:conversationKey
+ * @returns `200` with paginated oldest-first `TMessage[]`; `403` for non-participants; `400`/`401` on invalid input/auth
+ */
+const getConversationByKey = async (req: ICustomRequest, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
+    }
+
+    const { limit, cursor, direction } = parsePaginationQuery(req);
+    const result = await message_model.getConversationHistory(userId, req.params.conversationKey, {
+      limit,
+      cursor,
+      direction,
+    });
+
+    return sendResponse.success<IPaginatedResult<TMessage>>(res, result, 200);
   } catch (error) {
     return next(error);
   }
@@ -191,4 +257,6 @@ export default {
   sendMessage,
   getMessageMedia,
   getConversations,
+  getConversationByUser,
+  getConversationByKey,
 };

@@ -6,8 +6,10 @@ import authorize_user from '../../middlewares/auth.js';
 import { idempotency } from '../../middlewares/idempotency.js';
 import { contentCreationLimiter } from '../../middlewares/rateLimiter.js';
 import { validationMiddleware } from '../../middlewares/validation.js';
+import { validateUUID } from '../../middlewares/validations/common.js';
 import {
   sendMessageValidationMiddleware,
+  validateConversationKey,
   validateMediaParams,
   validateSendMessage,
 } from '../../middlewares/validations/messages.js';
@@ -55,11 +57,29 @@ messageRoutes.get(
 );
 
 messageRoutes.get(
+  '/conversations/:conversationKey',
+  authorize_user,
+  validateConversationKey,
+  paginationValidator,
+  validationMiddleware,
+  messageController.getConversationByKey,
+);
+
+messageRoutes.get(
   '/media/:namespace/:filename',
   authorize_user,
   validateMediaParams,
   validationMiddleware,
   messageController.getMessageMedia,
+);
+
+messageRoutes.get(
+  '/:userId',
+  authorize_user,
+  validateUUID('userId', 'User ID'),
+  paginationValidator,
+  validationMiddleware,
+  messageController.getConversationByUser,
 );
 
 messageRoutes.post(
