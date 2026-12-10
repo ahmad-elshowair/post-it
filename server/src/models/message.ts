@@ -62,6 +62,41 @@ function formatContentPreview(content: string): string {
     : content;
 }
 
+function buildCursorPagination<TRow extends { cursor_ts: string }, TItem>(params: {
+  data: TItem[];
+  rows: TRow[];
+  hasMore: boolean;
+  hasCursor: boolean;
+  isBackward: boolean;
+  getRowId: (row: TRow) => string;
+  oldestFirst?: boolean;
+}): IPaginatedResult<TItem> {
+  const { data, rows, hasMore, hasCursor, isBackward, getRowId, oldestFirst = false } = params;
+  const firstRow = rows[0];
+  const lastRow = rows[rows.length - 1];
+  const nextEdgeRow = oldestFirst ? firstRow : lastRow;
+  const prevEdgeRow = oldestFirst ? lastRow : firstRow;
+
+  const nextCursor =
+    nextEdgeRow && (isBackward || hasMore)
+      ? encodeCompositeCursor(nextEdgeRow.cursor_ts, getRowId(nextEdgeRow))
+      : undefined;
+
+  const previousCursor =
+    prevEdgeRow && (isBackward ? hasMore : hasCursor)
+      ? encodeCompositeCursor(prevEdgeRow.cursor_ts, getRowId(prevEdgeRow))
+      : undefined;
+
+  return {
+    data,
+    pagination: {
+      hasMore,
+      ...(nextCursor !== undefined && { nextCursor }),
+      ...(previousCursor !== undefined && { previousCursor }),
+    },
+  };
+}
+
 // ───── INTERNAL DATABASE ROW SHAPES ──────────────────────────────
 
 type TMessageRow = {
@@ -534,34 +569,14 @@ export default class MessageModel {
       };
     });
 
-    const firstRow = slicedRows[0];
-    const lastRow = slicedRows[slicedRows.length - 1];
-    const isBackward = direction === 'previous' && Boolean(parsedCursor);
-
-    const nextCursor = isBackward
-      ? lastRow
-        ? encodeCompositeCursor(lastRow.cursor_ts, lastRow.conversation_key)
-        : undefined
-      : hasMore && lastRow
-        ? encodeCompositeCursor(lastRow.cursor_ts, lastRow.conversation_key)
-        : undefined;
-
-    const previousCursor = isBackward
-      ? hasMore && firstRow
-        ? encodeCompositeCursor(firstRow.cursor_ts, firstRow.conversation_key)
-        : undefined
-      : parsedCursor && firstRow
-        ? encodeCompositeCursor(firstRow.cursor_ts, firstRow.conversation_key)
-        : undefined;
-
-    return {
+    return buildCursorPagination({
       data,
-      pagination: {
-        hasMore,
-        ...(nextCursor !== undefined && { nextCursor }),
-        ...(previousCursor !== undefined && { previousCursor }),
-      },
-    };
+      rows: slicedRows,
+      hasMore,
+      hasCursor: Boolean(parsedCursor),
+      isBackward: direction === 'previous' && Boolean(parsedCursor),
+      getRowId: (row) => row.conversation_key,
+    });
   }
 
   /**
@@ -705,33 +720,15 @@ export default class MessageModel {
       return mapMessageRow(row, linkPreview);
     });
 
-    const firstRow = slicedRows[0];
-    const lastRow = slicedRows[slicedRows.length - 1];
-
-    const nextCursor = isBackward
-      ? firstRow
-        ? encodeCompositeCursor(firstRow.cursor_ts, firstRow.message_id)
-        : undefined
-      : hasMore && firstRow
-        ? encodeCompositeCursor(firstRow.cursor_ts, firstRow.message_id)
-        : undefined;
-
-    const previousCursor = isBackward
-      ? hasMore && lastRow
-        ? encodeCompositeCursor(lastRow.cursor_ts, lastRow.message_id)
-        : undefined
-      : parsedCursor && lastRow
-        ? encodeCompositeCursor(lastRow.cursor_ts, lastRow.message_id)
-        : undefined;
-
-    return {
+    return buildCursorPagination({
       data,
-      pagination: {
-        hasMore,
-        ...(nextCursor !== undefined && { nextCursor }),
-        ...(previousCursor !== undefined && { previousCursor }),
-      },
-    };
+      rows: slicedRows,
+      hasMore,
+      hasCursor: Boolean(parsedCursor),
+      isBackward,
+      getRowId: (row) => row.message_id,
+      oldestFirst: true,
+    });
   }
 
   private async withTransaction<T>(
@@ -1303,33 +1300,14 @@ export default class MessageModel {
       createdAt: toIsoString(row.created_at),
     }));
 
-    const firstRow = slicedRows[0];
-    const lastRow = slicedRows[slicedRows.length - 1];
-
-    const nextCursor = isBackward
-      ? lastRow
-        ? encodeCompositeCursor(lastRow.cursor_ts, lastRow.blocked_id)
-        : undefined
-      : hasMore && lastRow
-        ? encodeCompositeCursor(lastRow.cursor_ts, lastRow.blocked_id)
-        : undefined;
-
-    const previousCursor = isBackward
-      ? hasMore && firstRow
-        ? encodeCompositeCursor(firstRow.cursor_ts, firstRow.blocked_id)
-        : undefined
-      : parsedCursor && firstRow
-        ? encodeCompositeCursor(firstRow.cursor_ts, firstRow.blocked_id)
-        : undefined;
-
-    return {
+    return buildCursorPagination({
       data,
-      pagination: {
-        hasMore,
-        ...(nextCursor !== undefined && { nextCursor }),
-        ...(previousCursor !== undefined && { previousCursor }),
-      },
-    };
+      rows: slicedRows,
+      hasMore,
+      hasCursor: Boolean(parsedCursor),
+      isBackward,
+      getRowId: (row) => row.blocked_id,
+    });
   }
 
   /**

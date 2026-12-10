@@ -452,21 +452,43 @@ export class LinkPreviewService {
   }
 
   /**
-   * Evict least-recently-accessed `link_previews` rows beyond `link_preview_cache_max_rows`.
+   * Evict least-recently-accessed `link_previews` rows beyond `link_preview_cache_max_rows`
+   * and unlink any associated local preview thumbnail files via `IMediaStorage`.
    *
    * @returns Number of evicted preview rows
    */
   async evictStalePreviews(): Promise<number> {
-    const result = await this.dbPool.query(
+    const result = await this.dbPool.query<{ thumbnail_url: string | null }>(
       `DELETE FROM link_previews
        WHERE link_preview_id IN (
          SELECT link_preview_id
          FROM link_previews
          ORDER BY last_accessed_at DESC
          OFFSET $1
-       )`,
+       )
+       RETURNING thumbnail_url`,
       [config.link_preview_cache_max_rows],
     );
+
+    const previewPrefix = '/api/messages/media/previews/';
+    for (const row of result.rows) {
+      if (!row.thumbnail_url?.startsWith(previewPrefix)) {
+        continue;
+      }
+      const filename = row.thumbnail_url.slice(previewPrefix.length);
+      try {
+        await this.storage.delete('previews', filename);
+      } catch (error) {
+        console.warn(
+          JSON.stringify({
+            level: 'warn',
+            event: 'link_preview_thumbnail_cleanup_failed',
+            filename,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      }
+    }
 
     return result.rowCount ?? 0;
   }
