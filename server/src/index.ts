@@ -10,7 +10,7 @@ import pool from './database/pool.js';
 import redisClient from './database/redis.js';
 import errorMiddleware from './middlewares/error.js';
 import routes from './routes/index.js';
-import { scheduledTokenCleanup } from './utilities/scheduledTasks.js';
+import { scheduledLinkPreviewEviction, scheduledTokenCleanup } from './utilities/scheduledTasks.js';
 import { shutdownController } from './utilities/shutdown.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -109,11 +109,12 @@ app.use((_req: Request, res: Response) => {
   res.status(404).json('YOU HAVE GOT LOST !');
 });
 
-// Start the scheduled token cleanup
+// Start the scheduled token cleanup and link preview LRU eviction
 scheduledTokenCleanup();
+scheduledLinkPreviewEviction();
 
 const server = app.listen(port, () => {
-  console.log(`Server is running on http://localhost:${port}`);
+  console.log(`Server is running on ${config.base_url}:${port}`);
 });
 
 // ───── GRACEFUL SHUTDOWN ──────────────────────────────

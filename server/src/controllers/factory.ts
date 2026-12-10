@@ -4,6 +4,7 @@ import BookmarkModel from '../models/bookmark.js';
 import CommentModel from '../models/comments.js';
 import FollowModel from '../models/follow.js';
 import LikeModel from '../models/like.js';
+import MessageModel from '../models/message.js';
 import PostModel from '../models/post.js';
 import RefreshTokenModel from '../models/refreshToken.js';
 import ReportModel from '../models/report.js';
@@ -25,6 +26,7 @@ const report_model = new ReportModel();
 const search_model = new SearchModel();
 const share_model = new ShareModel();
 const tag_model = new TagModel();
+const message_model = new MessageModel();
 
 export {
   auth_model,
@@ -33,6 +35,7 @@ export {
   comment_model,
   follow_model,
   like_model,
+  message_model,
   post_model,
   refresh_token_model,
   report_model,

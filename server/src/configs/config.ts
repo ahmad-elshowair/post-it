@@ -5,6 +5,7 @@ dotenv.config();
 export default {
   // ───── SERVER CONFIGURATION ──────────────────────────────
   port: Number(process.env.PORT),
+  base_url: String(process.env.BASE_URL),
   client_url_dev: String(process.env.CLIENT_URL_DEV),
   client_url_prod: String(process.env.CLIENT_URL_PROD),
   node_env: String(process.env.NODE_ENV),
@@ -74,4 +75,14 @@ export default {
   // ───── SESSION MANAGEMENT ──────────────────────────────
   enable_token_rotation: process.env.ENABLE_TOKEN_ROTATION !== 'false',
   enable_fingerprinting: process.env.ENABLE_FINGERPRINTING !== 'false',
+
+  // ───── DIRECT MESSAGES & LINK PREVIEW SETTINGS ──────────────────────────────
+  dm_storage_dir: process.env.DM_STORAGE_DIR || 'storage/dm-media',
+  dm_allowed_image_mimes: ['image/jpeg', 'image/png', 'image/webp'],
+  link_preview_connect_timeout_ms: Number(process.env.LINK_PREVIEW_CONNECT_TIMEOUT_MS || 3000),
+  link_preview_read_timeout_ms: Number(process.env.LINK_PREVIEW_READ_TIMEOUT_MS || 5000),
+  link_preview_max_redirects: Number(process.env.LINK_PREVIEW_MAX_REDIRECTS || 3),
+  link_preview_max_html_bytes: Number(process.env.LINK_PREVIEW_MAX_HTML_BYTES || 1048576),
+  link_preview_cache_ttl_days: Number(process.env.LINK_PREVIEW_CACHE_TTL_DAYS || 7),
+  link_preview_cache_max_rows: Number(process.env.LINK_PREVIEW_CACHE_MAX_ROWS || 10000),
 };
