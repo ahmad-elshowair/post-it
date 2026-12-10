@@ -30,7 +30,7 @@ type TLinkPreviewRow = {
   thumbnail_url: string | null;
 };
 
-export type TSendMessageParams = {
+type TSendMessageParams = {
   senderId: string;
   recipientId: string;
   content: string;
@@ -145,10 +145,13 @@ export default class MessageModel {
   }
 
   /**
-   * Persist a new private message and atomically update both participants' inbox state.
+   * Persist a new private message and atomically update both participants' inbox state inside
+   * a retryable transaction. Verifies recipient existence and bidirectional blocks, routes
+   * non-mutual first-time recipients to `'request'`, and upserts `conversation_user_state` in
+   * deterministic ascending `user_id` order to prevent dual-row deadlocks.
    *
-   * @param params - Sender, recipient, trimmed text, optional image URL, and optional cached preview ID
-   * @returns Newly created direct message payload
+   * @returns Newly created direct message with cached `linkPreview` when already present
+   * @throws AppError `422` on self-send or CHECK violation (`23514`), `404` when recipient missing, `403` when blocked
    */
   async sendMessage(params: TSendMessageParams): Promise<TMessage> {
     if (params.senderId.toLowerCase() === params.recipientId.toLowerCase()) {
@@ -298,11 +301,10 @@ export default class MessageModel {
   }
 
   /**
-   * Verify whether a user is a non-deleted-side participant authorized to view an attachment.
+   * Verify whether the user is a sender (`deleted_by_sender = FALSE`) or recipient
+   * (`deleted_by_recipient = FALSE`) on a message referencing `imageUrl`.
    *
-   * @param userId - Authenticated requesting user UUID
-   * @param imageUrl - Stored media public path (`/api/messages/media/attachments/<file>`)
-   * @returns True if user may read the attachment
+   * @returns `true` when the caller may stream the stored attachment
    */
   async canAccessAttachment(userId: string, imageUrl: string): Promise<boolean> {
     const result = await pool.query(

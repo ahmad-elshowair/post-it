@@ -46,6 +46,7 @@ tests/
 
 ### TypeScript Rules
 
+- **Type & interface placement**: Keep single-file types/interfaces local (`type`/`interface` without `export`) in the file that uses them; centralize any type/interface shared across two or more modules in `types/` (`T*`) or `interfaces/` (`I*`) rather than exporting ad-hoc from services, models, or utilities
 - **No non-null assertions on optional chains**: Never use `!` after `?.` (e.g., `obj?.prop!`). Handle `undefined` explicitly with checks or defaults (`@typescript-eslint/no-non-null-asserted-optional-chain`)
 - **No explicit `any`**: Avoid `any` type. Use proper types, `unknown`, or generics instead (`@typescript-eslint/no-explicit-any`)
 - **Unused parameters**: Prefix unused parameters with `_` (e.g., `_next`) (`@typescript-eslint/no-unused-vars` with `argsIgnorePattern: "^_"`)

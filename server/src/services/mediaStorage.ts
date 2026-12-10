@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import type { Readable } from 'node:stream';
 import config from '../configs/config.js';
-import type { TDmMediaNamespace } from '../types/message.js';
+import type { IMediaStorage } from '../interfaces/IMediaStorage.js';
+import type { TDmMediaNamespace, TMediaReadResult, TSavedMedia } from '../types/message.js';
 import { AppError } from '../utilities/appError.js';
 
 // ───── CONSTANTS & VALIDATION REGEX ──────────────────────────────
@@ -25,25 +25,6 @@ const MIME_TO_EXT: Readonly<Record<string, 'jpg' | 'png' | 'webp'>> = {
 };
 
 const ALLOWED_NAMESPACES: ReadonlySet<TDmMediaNamespace> = new Set(['attachments', 'previews']);
-
-// ───── STORAGE INTERFACE & TYPES ──────────────────────────────
-
-export type TSavedMedia = {
-  filename: string;
-  publicPath: string;
-};
-
-export type TMediaReadResult = {
-  stream: Readable;
-  contentType: string;
-  size: number;
-};
-
-export interface IMediaStorage {
-  save(namespace: TDmMediaNamespace, buffer: Buffer, mime: string): Promise<TSavedMedia>;
-  getReadStream(namespace: TDmMediaNamespace, filename: string): Promise<TMediaReadResult | null>;
-  delete(namespace: TDmMediaNamespace, filename: string): Promise<void>;
-}
 
 // ───── LOCAL DISK MEDIA STORAGE ──────────────────────────────
 

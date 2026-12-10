@@ -1,16 +1,13 @@
 import type { Pool } from 'pg';
 import config from '../configs/config.js';
 import pool from '../database/pool.js';
+import type { IMediaStorage } from '../interfaces/IMediaStorage.js';
 import type { TLinkPreview } from '../types/message.js';
+import type { TSafeFetchOptions, TSafeFetchResult } from '../types/ssrf.js';
 import { shutdownController } from '../utilities/shutdown.js';
-import {
-  safeFetch,
-  type TSafeFetchOptions,
-  type TSafeFetchResult,
-  validateOutboundUrl,
-} from '../utilities/ssrfGuard.js';
+import { safeFetch, validateOutboundUrl } from '../utilities/ssrfGuard.js';
 import { detectValidatedImageMime } from '../utilities/uploadValidation.js';
-import mediaStorage, { type IMediaStorage } from './mediaStorage.js';
+import mediaStorage from './mediaStorage.js';
 
 // ───── CONSTANTS ──────────────────────────────
 
@@ -131,7 +128,7 @@ function parseMetaTags(html: string): Map<string, string> {
   return metaMap;
 }
 
-export type TExtractedHtmlMetadata = {
+type TExtractedHtmlMetadata = {
   title: string | null;
   description: string | null;
   siteName: string | null;

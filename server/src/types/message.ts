@@ -1,3 +1,5 @@
+import type { Readable } from 'node:stream';
+
 // ───── DIRECT MESSAGE DOMAIN TYPES ──────────────────────────────
 
 export type TInboxStatus = 'inbox' | 'request';
@@ -58,6 +60,17 @@ export type TBlockEntry = {
   lastName: string | null;
   picture: string | null;
   createdAt: string;
+};
+
+export type TSavedMedia = {
+  filename: string;
+  publicPath: string;
+};
+
+export type TMediaReadResult = {
+  stream: Readable;
+  contentType: string;
+  size: number;
 };
 
 // ───── CONVERSATION KEY HELPER ──────────────────────────────

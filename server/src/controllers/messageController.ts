@@ -5,8 +5,8 @@ import linkPreviewService, {
   extractFirstUrl,
   normalizeUrl,
 } from '../services/linkPreviewService.js';
-import mediaStorage, { type TSavedMedia } from '../services/mediaStorage.js';
-import type { TDmMediaNamespace, TLinkPreview, TMessage } from '../types/message.js';
+import mediaStorage from '../services/mediaStorage.js';
+import type { TDmMediaNamespace, TLinkPreview, TMessage, TSavedMedia } from '../types/message.js';
 import { sendResponse } from '../utilities/response.js';
 import { detectValidatedImageMime } from '../utilities/uploadValidation.js';
 import { message_model } from './factory.js';
@@ -14,14 +14,12 @@ import { message_model } from './factory.js';
 // ───── SEND MESSAGE ──────────────────────────────
 
 /**
- * Send a private direct message with trimmed text, optional image attachment,
- * and asynchronous SSRF-safe link preview unfurling.
+ * Send a private direct message with trimmed text, optional magic-byte-validated image,
+ * and non-blocking async link-preview unfurling. Cleans up any newly persisted attachment
+ * on failure so orphaned files are not left behind when the DB transaction rolls back.
  *
  * @route POST /api/messages/:recipientId
- * @param req - Express request carrying authenticated user, recipientId param, content, and optional image file
- * @param res - Express response
- * @param next - Express error forwarding callback
- * @returns 201 with created TMessage; 400/422 on validation errors; 403 if blocked; 404 if recipient missing
+ * @returns `201` with created `TMessage`; `400` on invalid image MIME; `401` unauthenticated; `403`/`404`/`422` via error middleware
  */
 const sendMessage = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   let savedAttachment: TSavedMedia | null = null;
@@ -99,13 +97,12 @@ const sendMessage = async (req: ICustomRequest, res: Response, next: NextFunctio
 // ───── MEDIA RETRIEVAL ──────────────────────────────
 
 /**
- * Stream an authenticated DM attachment or cached preview thumbnail with private cache headers.
+ * Stream an authenticated DM attachment or cached preview thumbnail with `nosniff` and
+ * `private, max-age=86400, immutable` cache headers. Attachment access requires non-deleted
+ * participation (`404` otherwise to avoid leaking resource existence).
  *
  * @route GET /api/messages/media/:namespace/:filename
- * @param req - Express request carrying authenticated user and validated media params
- * @param res - Express response
- * @param next - Express error forwarding callback
- * @returns 200 streaming binary image with nosniff and private immutable cache headers; 404 when missing/unauthorized
+ * @returns `200` streaming image bytes, `401` when unauthenticated, or `404` when unauthorized/missing
  */
 const getMessageMedia = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {

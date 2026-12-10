@@ -1,7 +1,7 @@
 import { fileTypeFromBuffer } from 'file-type';
 import config from '../configs/config.js';
 
-export type TValidatedImageExt = 'jpg' | 'png' | 'webp';
+type TValidatedImageExt = 'jpg' | 'png' | 'webp';
 
 const MIME_TO_EXT: Record<string, TValidatedImageExt> = {
   'image/jpeg': 'jpg',
