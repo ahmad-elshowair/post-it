@@ -1,4 +1,4 @@
-import { NextFunction, Request, Response } from 'express';
+import { NextFunction, Response } from 'express';
 import redisClient, { isRedisConnected } from '../database/redis.js';
 import { ICustomRequest } from '../interfaces/ICustomRequest.js';
 import { IdempotencyRecord } from '../types/idempotency.js';
@@ -23,7 +23,7 @@ const CLAIM_SENTINEL = 'PENDING';
  * sendResponse utility which calls res.json() internally.
  * @route Applied per-route to mutating endpoints only
  */
-export const idempotency = async (req: Request, res: Response, next: NextFunction) => {
+export const idempotency = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   if (req.method === 'GET' || req.method === 'DELETE') {
     return next();
   }
@@ -44,7 +44,7 @@ export const idempotency = async (req: Request, res: Response, next: NextFunctio
     });
   }
 
-  const userId = (req as ICustomRequest).user?.id;
+  const userId = req.user?.id;
   if (!userId) {
     return next();
   }
