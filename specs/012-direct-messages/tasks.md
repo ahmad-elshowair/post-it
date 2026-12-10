@@ -137,9 +137,9 @@
 
 **Purpose**: Verify query plan performance targets at scale (`SC-008`), enforce strict `AGENTS.md` / Constitution compliance across all touched files, and run final static + API checks.
 
-- [ ] T040 Seed synthetic scale dataset (1,000+ conversations, 10,000+ messages) in local test database and run `EXPLAIN (ANALYZE, BUFFERS)` queries from `specs/012-direct-messages/quickstart.md` confirming `idx_cus_inbox_feed` and `idx_messages_conv_created` index scans, zero `COUNT(*)`, inbox latency `< 200 ms`, and history latency `< 150 ms`
-- [ ] T041 [P] Audit all new and modified files under `server/src/` (`types/message.ts`, `models/message.ts`, `services/mediaStorage.ts`, `services/linkPreviewService.ts`, `utilities/ssrfGuard.ts`, `utilities/uploadValidation.ts`, `utilities/scheduledTasks.ts`, `middlewares/validations/messages.ts`, `controllers/messageController.ts`, `controllers/factory.ts`, `routes/apis/messageRoutes.ts`, `routes/index.ts`, `configs/config.ts`, `index.ts`) for `AGENTS.md` JSDoc rules (`@route`, imperative summary, `@returns`), `preserve-caught-error` (`{ cause: error }`), strict TypeScript (no `any`, no `?.!`), and Constitution sectional comments
-- [ ] T042 Run final static quality gate (`cd server && npx tsc --noEmit && pnpm run lint && pnpm run prettier:check`) and re-verify key smoke flows across all 13 endpoints
+- [X] T040 Seed synthetic scale dataset (1,000+ conversations, 10,000+ messages) in local test database and run `EXPLAIN (ANALYZE, BUFFERS)` queries from `specs/012-direct-messages/quickstart.md` confirming `idx_cus_inbox_feed` and `idx_messages_conv_created` index scans, zero `COUNT(*)`, inbox latency `< 200 ms`, and history latency `< 150 ms`
+- [X] T041 [P] Audit all new and modified files under `server/src/` (`types/message.ts`, `models/message.ts`, `services/mediaStorage.ts`, `services/linkPreviewService.ts`, `utilities/ssrfGuard.ts`, `utilities/uploadValidation.ts`, `utilities/scheduledTasks.ts`, `middlewares/validations/messages.ts`, `controllers/messageController.ts`, `controllers/factory.ts`, `routes/apis/messageRoutes.ts`, `routes/index.ts`, `configs/config.ts`, `index.ts`) for `AGENTS.md` JSDoc rules (`@route`, imperative summary, `@returns`), `preserve-caught-error` (`{ cause: error }`), strict TypeScript (no `any`, no `?.!`), and Constitution sectional comments
+- [X] T042 Run final static quality gate (`cd server && npx tsc --noEmit && pnpm run lint && pnpm run prettier:check`) and re-verify key smoke flows across all 13 endpoints
 
 ---
 
