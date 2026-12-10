@@ -955,4 +955,139 @@ export default class MessageModel {
       };
     });
   }
+
+  /**
+   * Idempotently soft-delete a message for only the requesting participant (`sender_id` or
+   * `recipient_id`) inside a transaction that locks `conversation_user_state` before `messages`.
+   * Preserves `is_read`/`read_at` and the peer's copy, decrements recipient `unread_count` when
+   * deleting an unread incoming message, and refreshes `last_visible_message_id` (clearing it
+   * to `NULL` so empty threads disappear from the caller's inbox).
+   *
+   * @returns Confirmation `{ messageId, deleted: true }`
+   * @throws AppError `404` when missing, or `403` when caller is neither sender nor recipient
+   */
+  async softDeleteMessage(
+    viewerId: string,
+    messageId: string,
+  ): Promise<{ messageId: string; deleted: true }> {
+    const normalizedViewer = viewerId.toLowerCase();
+
+    return this.withTransaction('MessageModel.softDeleteMessage', async (client) => {
+      const lookupRes = await client.query<{
+        message_id: string;
+        conversation_key: string;
+        sender_id: string | null;
+        recipient_id: string | null;
+      }>(
+        `SELECT message_id, conversation_key, sender_id, recipient_id
+         FROM messages
+         WHERE message_id = $1`,
+        [messageId],
+      );
+
+      const initialRow = lookupRes.rows[0];
+      if (!initialRow) {
+        throw new AppError('Message not found', 404);
+      }
+
+      const isSender = initialRow.sender_id?.toLowerCase() === normalizedViewer;
+      const isRecipient = initialRow.recipient_id?.toLowerCase() === normalizedViewer;
+      if (!isSender && !isRecipient) {
+        throw new AppError('You are not authorized to delete this message', 403);
+      }
+
+      // Lock conversation_user_state before messages to prevent deadlocks
+      const stateRes = await client.query<{
+        last_visible_message_id: string | null;
+        unread_count: number;
+      }>(
+        `SELECT last_visible_message_id, unread_count
+         FROM conversation_user_state
+         WHERE user_id = $1 AND conversation_key = $2
+         FOR UPDATE`,
+        [viewerId, initialRow.conversation_key],
+      );
+      const state = stateRes.rows[0];
+
+      const lockedRes = await client.query<{
+        message_id: string;
+        is_read: boolean;
+        deleted_by_sender: boolean;
+        deleted_by_recipient: boolean;
+      }>(
+        `SELECT message_id, is_read, deleted_by_sender, deleted_by_recipient
+         FROM messages
+         WHERE message_id = $1
+         FOR UPDATE`,
+        [messageId],
+      );
+      const locked = lockedRes.rows[0];
+      if (!locked) {
+        throw new AppError('Message not found', 404);
+      }
+
+      const alreadyDeleted = isSender ? locked.deleted_by_sender : locked.deleted_by_recipient;
+      if (alreadyDeleted) {
+        return { messageId: locked.message_id, deleted: true };
+      }
+
+      const updateFlagSql = isSender
+        ? `UPDATE messages
+           SET deleted_by_sender = TRUE,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE message_id = $1`
+        : `UPDATE messages
+           SET deleted_by_recipient = TRUE,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE message_id = $1`;
+      await client.query(updateFlagSql, [messageId]);
+
+      if (state) {
+        const unreadDecrement = isRecipient && !locked.is_read ? 1 : 0;
+
+        if (state.last_visible_message_id === messageId) {
+          const nextVisibleRes = await client.query<{
+            message_id: string;
+            created_at: Date | string;
+          }>(
+            `SELECT message_id, created_at
+             FROM messages
+             WHERE conversation_key = $1
+               AND (sender_id IS DISTINCT FROM $2 OR deleted_by_sender = FALSE)
+               AND (recipient_id IS DISTINCT FROM $2 OR deleted_by_recipient = FALSE)
+             ORDER BY created_at DESC, message_id DESC
+             LIMIT 1`,
+            [initialRow.conversation_key, viewerId],
+          );
+          const nextVisible = nextVisibleRes.rows[0];
+
+          await client.query(
+            `UPDATE conversation_user_state
+             SET unread_count = GREATEST(unread_count - $3, 0),
+                 last_visible_message_id = $4,
+                 last_visible_message_at = $5,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE user_id = $1 AND conversation_key = $2`,
+            [
+              viewerId,
+              initialRow.conversation_key,
+              unreadDecrement,
+              nextVisible ? nextVisible.message_id : null,
+              nextVisible ? nextVisible.created_at : null,
+            ],
+          );
+        } else if (unreadDecrement > 0) {
+          await client.query(
+            `UPDATE conversation_user_state
+             SET unread_count = GREATEST(unread_count - 1, 0),
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE user_id = $1 AND conversation_key = $2`,
+            [viewerId, initialRow.conversation_key],
+          );
+        }
+      }
+
+      return { messageId: locked.message_id, deleted: true };
+    });
+  }
 }

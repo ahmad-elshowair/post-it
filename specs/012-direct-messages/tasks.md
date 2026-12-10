@@ -111,10 +111,10 @@
 
 **Independent Test**: Delete a message as sender and verify it vanishes from sender's history/preview while remaining intact for recipient; delete an unread incoming message as recipient and verify `unread_count` decrements without setting `is_read`; repeat delete and verify `200 OK` idempotent no-op; delete non-party message and verify `403`.
 
-- [ ] T032 [US5] Implement `softDeleteMessage` inside `BEGIN`/`COMMIT` `withRetry` in `server/src/models/message.ts` (select non-locking first to return `404` if missing / `403` if non-party, then lock `conversation_user_state` `FOR UPDATE` before locking `messages` `FOR UPDATE` to prevent deadlocks, short-circuit idempotently if viewer flag already `TRUE`, set `deleted_by_sender` or `deleted_by_recipient` + `updated_at = CURRENT_TIMESTAMP` without touching `is_read`/`read_at`, recompute viewer's `unread_count`, `last_visible_message_id`, `last_visible_message_at`, and `updated_at`) (depends on T028)
-- [ ] T033 [US5] Implement `deleteMessage` controller handler in `server/src/controllers/messageController.ts` (depends on T032)
-- [ ] T034 [US5] Register `DELETE /:messageId` (`validateUUID('messageId', 'Message ID')`, `validationMiddleware`) in `server/src/routes/apis/messageRoutes.ts` (depends on T033)
-- [ ] T035 [US5] Verify US5 gate: run `cd server && npx tsc --noEmit && pnpm run lint && pnpm run prettier:check` and test per-user soft delete isolation, idempotent repeat `DELETE`, `403` for third party, unread-count decrement on unread deletion, and inbox removal when last visible message is deleted
+- [X] T032 [US5] Implement `softDeleteMessage` inside `BEGIN`/`COMMIT` `withRetry` in `server/src/models/message.ts` (select non-locking first to return `404` if missing / `403` if non-party, then lock `conversation_user_state` `FOR UPDATE` before locking `messages` `FOR UPDATE` to prevent deadlocks, short-circuit idempotently if viewer flag already `TRUE`, set `deleted_by_sender` or `deleted_by_recipient` + `updated_at = CURRENT_TIMESTAMP` without touching `is_read`/`read_at`, recompute viewer's `unread_count`, `last_visible_message_id`, `last_visible_message_at`, and `updated_at`) (depends on T028)
+- [X] T033 [US5] Implement `deleteMessage` controller handler in `server/src/controllers/messageController.ts` (depends on T032)
+- [X] T034 [US5] Register `DELETE /:messageId` (`validateUUID('messageId', 'Message ID')`, `validationMiddleware`) in `server/src/routes/apis/messageRoutes.ts` (depends on T033)
+- [X] T035 [US5] Verify US5 gate: run `cd server && npx tsc --noEmit && pnpm run lint && pnpm run prettier:check` and test per-user soft delete isolation, idempotent repeat `DELETE`, `403` for third party, unread-count decrement on unread deletion, and inbox removal when last visible message is deleted
 
 **Checkpoint**: All 5 user stories (US1–US5) implemented and independently verified.
 

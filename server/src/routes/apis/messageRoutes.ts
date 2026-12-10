@@ -109,4 +109,12 @@ messageRoutes.post(
   messageController.sendMessage,
 );
 
+messageRoutes.delete(
+  '/:messageId',
+  authorize_user,
+  validateUUID('messageId', 'Message ID'),
+  validationMiddleware,
+  messageController.deleteMessage,
+);
+
 export default messageRoutes;

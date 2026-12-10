@@ -297,6 +297,29 @@ const markMessageAsRead = async (req: ICustomRequest, res: Response, next: NextF
   }
 };
 
+// ───── SOFT DELETE ──────────────────────────────
+
+/**
+ * Idempotently soft-delete a message on the authenticated participant's side without altering
+ * the other participant's copy or read receipt state. Hides empty threads from the caller's inbox.
+ *
+ * @route DELETE /api/messages/:messageId
+ * @returns `200` with `{ messageId, deleted: true }`; `401` unauthenticated; `403` non-party; `404` missing
+ */
+const deleteMessage = async (req: ICustomRequest, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
+    }
+
+    const result = await message_model.softDeleteMessage(userId, req.params.messageId);
+    return sendResponse.success(res, result, 200);
+  } catch (error) {
+    return next(error);
+  }
+};
+
 export default {
   sendMessage,
   getMessageMedia,
@@ -305,4 +328,5 @@ export default {
   getConversationByKey,
   markConversationAsRead,
   markMessageAsRead,
+  deleteMessage,
 };
