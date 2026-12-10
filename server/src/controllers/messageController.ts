@@ -1,12 +1,19 @@
 import { NextFunction, Response } from 'express';
 import config from '../configs/config.js';
 import { ICustomRequest } from '../interfaces/ICustomRequest.js';
+import type { IPaginatedResult } from '../interfaces/IPagination.js';
 import linkPreviewService, {
   extractFirstUrl,
   normalizeUrl,
 } from '../services/linkPreviewService.js';
 import mediaStorage from '../services/mediaStorage.js';
-import type { TDmMediaNamespace, TLinkPreview, TMessage, TSavedMedia } from '../types/message.js';
+import type {
+  TConversation,
+  TDmMediaNamespace,
+  TLinkPreview,
+  TMessage,
+  TSavedMedia,
+} from '../types/message.js';
 import { sendResponse } from '../utilities/response.js';
 import { detectValidatedImageMime } from '../utilities/uploadValidation.js';
 import { message_model } from './factory.js';
@@ -94,6 +101,40 @@ const sendMessage = async (req: ICustomRequest, res: Response, next: NextFunctio
   }
 };
 
+// ───── CONVERSATION LISTS ──────────────────────────────
+
+/**
+ * List the authenticated user's main inbox conversations ordered most-recent-first using
+ * keyset cursor pagination over `conversation_user_state` (excludes pending `'request'` threads).
+ *
+ * @route GET /api/messages/conversations
+ * @returns `200` with paginated `TConversation[]` envelope; `400` on malformed cursor; `401` if unauthenticated
+ */
+const getConversations = async (req: ICustomRequest, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
+    }
+
+    const rawLimit = req.query.limit;
+    const limit = typeof rawLimit === 'number' ? rawLimit : rawLimit ? Number(rawLimit) : 20;
+    const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined;
+    const direction = req.query.direction === 'previous' ? 'previous' : 'next';
+
+    const result = await message_model.getConversations(userId, {
+      inboxStatus: 'inbox',
+      limit,
+      cursor,
+      direction,
+    });
+
+    return sendResponse.success<IPaginatedResult<TConversation>>(res, result, 200);
+  } catch (error) {
+    return next(error);
+  }
+};
+
 // ───── MEDIA RETRIEVAL ──────────────────────────────
 
 /**
@@ -149,4 +190,5 @@ const getMessageMedia = async (req: ICustomRequest, res: Response, next: NextFun
 export default {
   sendMessage,
   getMessageMedia,
+  getConversations,
 };

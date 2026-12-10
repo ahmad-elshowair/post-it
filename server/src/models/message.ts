@@ -1,10 +1,65 @@
 import { PoolClient, QueryResult } from 'pg';
 import pool from '../database/pool.js';
-import { buildConversationKey, TInboxStatus, TLinkPreview, TMessage } from '../types/message.js';
+import type { IPaginatedResult } from '../interfaces/IPagination.js';
+import {
+  buildConversationKey,
+  DELETED_USER_DISPLAY_NAME,
+  TConversation,
+  TInboxStatus,
+  TLinkPreview,
+  TMessage,
+} from '../types/message.js';
 import { AppError } from '../utilities/appError.js';
 import { classifyPgError } from '../utilities/pgError.js';
 import { shutdownController } from '../utilities/shutdown.js';
 import { withRetry } from '../utilities/withRetry.js';
+
+// ───── CONSTANTS & PAGINATION CURSOR HELPERS ──────────────────────────────
+
+const DEFAULT_CONVERSATION_LIMIT = 20;
+const MAX_CONVERSATION_LIMIT = 50;
+const CONTENT_PREVIEW_MAX_LEN = 120;
+
+type TCompositeCursor = {
+  ts: string;
+  id: string;
+};
+
+function encodeCompositeCursor(ts: string, id: string): string {
+  return Buffer.from(JSON.stringify({ ts, id }), 'utf8').toString('base64url');
+}
+
+function decodeCompositeCursor(rawCursor: string): TCompositeCursor {
+  try {
+    const decoded = Buffer.from(rawCursor, 'base64url').toString('utf8');
+    const parsed: unknown = JSON.parse(decoded);
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      typeof (parsed as { ts?: unknown }).ts !== 'string' ||
+      typeof (parsed as { id?: unknown }).id !== 'string'
+    ) {
+      throw new AppError('Invalid pagination cursor', 400);
+    }
+
+    const { ts, id } = parsed as TCompositeCursor;
+    if (!ts || !id || Number.isNaN(Date.parse(ts))) {
+      throw new AppError('Invalid pagination cursor', 400);
+    }
+    return { ts, id };
+  } catch (error) {
+    if (error instanceof AppError) {
+      throw error;
+    }
+    throw new AppError('Invalid pagination cursor', 400, true, { cause: error });
+  }
+}
+
+function formatContentPreview(content: string): string {
+  return content.length > CONTENT_PREVIEW_MAX_LEN
+    ? `${content.slice(0, CONTENT_PREVIEW_MAX_LEN - 1)}…`
+    : content;
+}
 
 // ───── INTERNAL DATABASE ROW SHAPES ──────────────────────────────
 
@@ -36,6 +91,30 @@ type TSendMessageParams = {
   content: string;
   imageUrl?: string | null;
   linkPreviewId?: string | null;
+};
+
+type TListConversationsOptions = {
+  inboxStatus?: TInboxStatus;
+  limit?: number;
+  cursor?: string;
+  direction?: 'next' | 'previous';
+};
+
+type TConversationRow = {
+  conversation_key: string;
+  inbox_status: TInboxStatus;
+  unread_count: number;
+  other_user_id: string | null;
+  other_user_name: string | null;
+  other_first_name: string | null;
+  other_last_name: string | null;
+  other_picture: string | null;
+  last_message_id: string;
+  last_message_sender_id: string | null;
+  last_message_content: string;
+  last_message_image_url: string | null;
+  last_message_created_at: Date | string;
+  cursor_ts: string;
 };
 
 // ───── ROW MAPPING HELPERS ──────────────────────────────
@@ -320,5 +399,135 @@ export default class MessageModel {
     );
 
     return (result.rowCount ?? 0) > 0;
+  }
+
+  /**
+   * Fetch keyset-paginated conversations for a user's main inbox or message requests without
+   * executing `COUNT(*)`. Uses `idx_cus_inbox_feed` and microsecond-precision composite
+   * cursors `(last_visible_message_at, conversation_key)` so ties never skip or duplicate.
+   *
+   * @returns Most-recent-first page of `TConversation` items plus `hasMore` and opaque cursors
+   * @throws AppError `400` if `cursor` is malformed
+   */
+  async getConversations(
+    userId: string,
+    options: TListConversationsOptions = {},
+  ): Promise<IPaginatedResult<TConversation>> {
+    const inboxStatus: TInboxStatus = options.inboxStatus ?? 'inbox';
+    const rawLimit = options.limit ?? DEFAULT_CONVERSATION_LIMIT;
+    const limit = Math.min(Math.max(1, Math.trunc(rawLimit)), MAX_CONVERSATION_LIMIT);
+    const direction = options.direction === 'previous' ? 'previous' : 'next';
+    const parsedCursor = options.cursor ? decodeCompositeCursor(options.cursor) : null;
+
+    const params: unknown[] = [userId, inboxStatus];
+    let cursorClause = '';
+    let orderClause = 'ORDER BY cus.last_visible_message_at DESC, cus.conversation_key DESC';
+
+    if (parsedCursor) {
+      params.push(parsedCursor.ts, parsedCursor.id);
+      if (direction === 'previous') {
+        cursorClause =
+          'AND (cus.last_visible_message_at, cus.conversation_key) > ($3::timestamptz, $4)';
+        orderClause = 'ORDER BY cus.last_visible_message_at ASC, cus.conversation_key ASC';
+      } else {
+        cursorClause =
+          'AND (cus.last_visible_message_at, cus.conversation_key) < ($3::timestamptz, $4)';
+      }
+    }
+
+    params.push(limit + 1);
+    const limitParamRef = `$${params.length}`;
+
+    const result: QueryResult<TConversationRow> = await pool.query(
+      `SELECT
+         cus.conversation_key,
+         cus.inbox_status,
+         cus.unread_count,
+         cus.other_user_id,
+         u.user_name AS other_user_name,
+         u.first_name AS other_first_name,
+         u.last_name AS other_last_name,
+         u.picture AS other_picture,
+         m.message_id AS last_message_id,
+         m.sender_id AS last_message_sender_id,
+         m.content AS last_message_content,
+         m.image_url AS last_message_image_url,
+         cus.last_visible_message_at AS last_message_created_at,
+         to_char(
+           cus.last_visible_message_at AT TIME ZONE 'UTC',
+           'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'
+         ) AS cursor_ts
+       FROM conversation_user_state cus
+       INNER JOIN messages m
+         ON m.message_id = cus.last_visible_message_id
+       LEFT JOIN users u
+         ON u.user_id = cus.other_user_id
+       WHERE cus.user_id = $1
+         AND cus.inbox_status = $2
+         AND cus.last_visible_message_id IS NOT NULL
+         ${cursorClause}
+       ${orderClause}
+       LIMIT ${limitParamRef}`,
+      params,
+    );
+
+    const hasMore = result.rows.length > limit;
+    const slicedRows = result.rows.slice(0, limit);
+    if (direction === 'previous' && parsedCursor) {
+      slicedRows.reverse();
+    }
+
+    const data: TConversation[] = slicedRows.map((row) => {
+      const isDeleted = row.other_user_id === null;
+      return {
+        conversationKey: row.conversation_key,
+        inboxStatus: row.inbox_status,
+        otherParticipant: {
+          userId: row.other_user_id,
+          userName: row.other_user_name ?? DELETED_USER_DISPLAY_NAME,
+          firstName: isDeleted ? null : row.other_first_name,
+          lastName: isDeleted ? null : row.other_last_name,
+          picture: isDeleted ? null : row.other_picture,
+          isDeleted,
+        },
+        lastMessage: {
+          id: row.last_message_id,
+          senderId: row.last_message_sender_id,
+          contentPreview: formatContentPreview(row.last_message_content),
+          hasImage: row.last_message_image_url !== null,
+          createdAt: toIsoString(row.last_message_created_at),
+        },
+        unreadCount: row.unread_count,
+      };
+    });
+
+    const firstRow = slicedRows[0];
+    const lastRow = slicedRows[slicedRows.length - 1];
+    const isBackward = direction === 'previous' && Boolean(parsedCursor);
+
+    const nextCursor = isBackward
+      ? lastRow
+        ? encodeCompositeCursor(lastRow.cursor_ts, lastRow.conversation_key)
+        : undefined
+      : hasMore && lastRow
+        ? encodeCompositeCursor(lastRow.cursor_ts, lastRow.conversation_key)
+        : undefined;
+
+    const previousCursor = isBackward
+      ? hasMore && firstRow
+        ? encodeCompositeCursor(firstRow.cursor_ts, firstRow.conversation_key)
+        : undefined
+      : parsedCursor && firstRow
+        ? encodeCompositeCursor(firstRow.cursor_ts, firstRow.conversation_key)
+        : undefined;
+
+    return {
+      data,
+      pagination: {
+        hasMore,
+        ...(nextCursor !== undefined && { nextCursor }),
+        ...(previousCursor !== undefined && { previousCursor }),
+      },
+    };
   }
 }

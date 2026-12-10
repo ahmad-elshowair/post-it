@@ -66,10 +66,10 @@
 
 **Independent Test**: Exchange messages with 3+ users, verify `GET /api/messages/conversations` returns one entry per conversation ordered most-recent-first with accurate `unreadCount` and paginated cursor traversal without skips/duplicates or `COUNT(*)`.
 
-- [ ] T020 [US2] Implement `getConversations` (parameterized keyset pagination on `conversation_user_state` filtered by `inbox_status = 'inbox'` and `last_visible_message_id IS NOT NULL`, joining `messages` and `users` for `otherParticipant`, with `limit + 1` cursor tokens) in `server/src/models/message.ts` (depends on T014)
-- [ ] T021 [US2] Implement `getConversations` controller handler returning `sendResponse.success` with `IPaginatedResult<TConversation>` (`{ data, pagination }`) in `server/src/controllers/messageController.ts` (depends on T020)
-- [ ] T022 [US2] Register `GET /conversations` (`paginationValidator`, `validationMiddleware`) before parameterized routes in `server/src/routes/apis/messageRoutes.ts` (depends on T021)
-- [ ] T023 [US2] Verify US2 gate: run `cd server && npx tsc --noEmit && pnpm run lint && pnpm run prettier:check` and verify `GET /api/messages/conversations` via `curl` for empty inbox, multi-user ordering, accurate `unreadCount` (sender messages never counted), and cursor pagination across pages
+- [X] T020 [US2] Implement `getConversations` (parameterized keyset pagination on `conversation_user_state` filtered by `inbox_status = 'inbox'` and `last_visible_message_id IS NOT NULL`, joining `messages` and `users` for `otherParticipant`, with `limit + 1` cursor tokens) in `server/src/models/message.ts` (depends on T014)
+- [X] T021 [US2] Implement `getConversations` controller handler returning `sendResponse.success` with `IPaginatedResult<TConversation>` (`{ data, pagination }`) in `server/src/controllers/messageController.ts` (depends on T020)
+- [X] T022 [US2] Register `GET /conversations` (`paginationValidator`, `validationMiddleware`) before parameterized routes in `server/src/routes/apis/messageRoutes.ts` (depends on T021)
+- [X] T023 [US2] Verify US2 gate: run `cd server && npx tsc --noEmit && pnpm run lint && pnpm run prettier:check` and verify `GET /api/messages/conversations` via `curl` for empty inbox, multi-user ordering, accurate `unreadCount` (sender messages never counted), and cursor pagination across pages
 
 **Checkpoint**: US1 + US2 independently verifiable — users can send DMs and browse their main inbox.
 

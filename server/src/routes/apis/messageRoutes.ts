@@ -11,6 +11,7 @@ import {
   validateMediaParams,
   validateSendMessage,
 } from '../../middlewares/validations/messages.js';
+import { paginationValidator } from '../../middlewares/validations/pagination.js';
 import { sendResponse } from '../../utilities/response.js';
 
 // ───── MULTER MEMORY LANDING ZONE ──────────────────────────────
@@ -44,6 +45,14 @@ const uploadDmImage = (req: Request, res: Response, next: NextFunction) => {
 // ───── DIRECT MESSAGE ROUTES ──────────────────────────────
 
 const messageRoutes: Router = Router();
+
+messageRoutes.get(
+  '/conversations',
+  authorize_user,
+  paginationValidator,
+  validationMiddleware,
+  messageController.getConversations,
+);
 
 messageRoutes.get(
   '/media/:namespace/:filename',
