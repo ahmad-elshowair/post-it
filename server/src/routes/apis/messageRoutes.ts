@@ -1,0 +1,67 @@
+import { NextFunction, Request, Response, Router } from 'express';
+import multer from 'multer';
+import config from '../../configs/config.js';
+import messageController from '../../controllers/messageController.js';
+import authorize_user from '../../middlewares/auth.js';
+import { idempotency } from '../../middlewares/idempotency.js';
+import { contentCreationLimiter } from '../../middlewares/rateLimiter.js';
+import { validationMiddleware } from '../../middlewares/validation.js';
+import {
+  sendMessageValidationMiddleware,
+  validateMediaParams,
+  validateSendMessage,
+} from '../../middlewares/validations/messages.js';
+import { sendResponse } from '../../utilities/response.js';
+
+// ───── MULTER MEMORY LANDING ZONE ──────────────────────────────
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: config.upload_max_size_bytes,
+  },
+});
+
+const uploadDmImage = (req: Request, res: Response, next: NextFunction) => {
+  if (!req.is('multipart/form-data')) {
+    return next();
+  }
+
+  return upload.single('image')(req, res, (err: unknown) => {
+    if (err instanceof multer.MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return sendResponse.error(res, 'Image exceeds 5MB size limit', 413);
+      }
+      return sendResponse.error(res, `Upload error: ${err.message}`, 400);
+    }
+    if (err) {
+      return next(err);
+    }
+    return next();
+  });
+};
+
+// ───── DIRECT MESSAGE ROUTES ──────────────────────────────
+
+const messageRoutes: Router = Router();
+
+messageRoutes.get(
+  '/media/:namespace/:filename',
+  authorize_user,
+  validateMediaParams,
+  validationMiddleware,
+  messageController.getMessageMedia,
+);
+
+messageRoutes.post(
+  '/:recipientId',
+  authorize_user,
+  contentCreationLimiter,
+  idempotency,
+  uploadDmImage,
+  validateSendMessage,
+  sendMessageValidationMiddleware,
+  messageController.sendMessage,
+);
+
+export default messageRoutes;
