@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import multer from 'multer';
 import config from '../../configs/config.js';
-import messageController from '../../controllers/messageController.js';
+import messageController from '../../controllers/message.controller.js';
 import authorize_user from '../../middlewares/auth.js';
 import { idempotency } from '../../middlewares/idempotency.js';
 import { contentCreationLimiter } from '../../middlewares/rateLimiter.js';
