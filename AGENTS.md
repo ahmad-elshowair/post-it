@@ -12,6 +12,8 @@ Auto-generated from all feature plans. Last updated: 2026-05-04
 - PostgreSQL 15+ (primary), Redis (RBAC permission cache — reused) (006-system-audit-log)
 - PostgreSQL 15+ (reports table), Redis (rate limiting — already in stack) (008-reports-moderation)
 - PostgreSQL 15+ (FTS tsvector/tsquery, GIN index, plpgsql trigger), db-migrate, express-validator, express-rate-limit (009-full-text-search)
+- TypeScript 5.x (strict mode), Node.js + Express 4, pg 8, db-migrate, express-validator, express-rate-limit, multer 1.4, file-type 22, node-cron 3, Redis (012-direct-messages)
+- PostgreSQL 15+ (`link_previews`, `messages`, `conversation_user_state`, `user_blocks`), Redis (rate limiting + idempotency), Local FS via `IMediaStorage` (012-direct-messages)
 
 - TypeScript 5.x (strict mode), Node.js + Express 4, React 18, Zustand 5, Multer 1.4, Helmet 7, pg 8, jsonwebtoken 9, bcryptjs 3 (001-rate-limit-security)
 
@@ -82,6 +84,7 @@ tests/
 
 ## Recent Changes
 
+- 012-direct-messages: Planned Direct Messages (`link_previews`, `messages`, `conversation_user_state`, `user_blocks`), SSRF-safe async link unfurling, `IMediaStorage` image attachments, cursor pagination, blocks & message requests
 - 008-reports-moderation: Added TypeScript 5.x (strict mode), Node.js + Express 4, pg 8 (node-postgres), db-migrate, express-validator, express-rate-limit
 - 006-system-audit-log: Added TypeScript 5.x (strict mode), Node.js + Express 4, pg 8 (node-postgres), db-migrate, express-validator, express-rate-limit
 - 004-bookmark-posts: Added TypeScript 5.x (strict mode), Node.js + Express 4, pg (node-postgres), db-migrate, express-rate-limit, rate-limit-redis, express-validator
@@ -93,7 +96,7 @@ tests/
 <!-- SPECKIT START -->
 ## Active Feature Plan
 
-- **Current spec**: [`specs/011-shares-reposts/plan.md`](specs/011-shares-reposts/plan.md) — Shares & Reposts. Planning artifacts complete (`spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/shares-api.md`, `quickstart.md`). Next: `/speckit.tasks` → `/speckit.analyze` → `/speckit.implement`.
+- **Current spec**: [`specs/012-direct-messages/plan.md`](specs/012-direct-messages/plan.md) — Direct Messages. Planning artifacts complete (`spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/messages-api.md`, `quickstart.md`). Next: `/speckit.tasks` → `/speckit.analyze` → `/speckit.implement`.
 <!-- SPECKIT END -->
 
 <!-- MANUAL ADDITIONS START -->
