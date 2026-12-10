@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import RefreshTokenModel from '../models/refreshToken.js';
 import TagModel from '../models/tag.js';
+import linkPreviewService from '../services/linkPreviewService.js';
 
 const refresh_token_model = new RefreshTokenModel();
 const tag_model = new TagModel();
@@ -23,6 +24,20 @@ export const scheduledOrphanCleanup = () => {
       console.log(`Deleted ${deletedCount} orphan tags`);
     } catch (error) {
       console.error('Error removing orphan tags:', error);
+    }
+  });
+};
+
+/**
+ * Schedule hourly LRU eviction for `link_previews` rows beyond the cache cap.
+ */
+export const scheduledLinkPreviewEviction = () => {
+  cron.schedule('0 * * * *', async () => {
+    try {
+      const evictedCount = await linkPreviewService.evictStalePreviews();
+      console.log(`Evicted ${evictedCount} stale link previews`);
+    } catch (error) {
+      console.error('Error evicting stale link previews:', error);
     }
   });
 };
