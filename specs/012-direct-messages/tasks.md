@@ -16,8 +16,8 @@
 
 **Purpose**: Add environment configuration defaults and ignore local DM media storage artifacts before creating migrations or services.
 
-- [ ] T001 Add DM storage (`DM_STORAGE_DIR`) and link-preview config keys (`LINK_PREVIEW_*`) with safe defaults in `server/src/configs/config.ts`
-- [ ] T002 [P] Ignore generated local DM media directory `server/storage/` in `.gitignore`
+- [X] T001 Add DM storage (`DM_STORAGE_DIR`) and link-preview config keys (`LINK_PREVIEW_*`) with safe defaults in `server/src/configs/config.ts`
+- [X] T002 [P] Ignore generated local DM media directory `server/storage/` in `.gitignore`
 
 ---
 
@@ -27,9 +27,9 @@
 
 **⚠️ CRITICAL**: No user story work can begin until this phase passes Gate T013.
 
-- [ ] T003 Create first `db-migrate` migration (`<ts1>-direct-messages-core.js`, `up.sql`, `down.sql`) for `link_previews` (surrogate PK, `UNIQUE(url)`, `idx_link_previews_last_accessed`) and `messages` (nullable `ON DELETE SET NULL` participant FKs, immutable `conversation_key`, `chk_messages_no_self`, `chk_messages_content_length`, `chk_messages_read_consistency`, `idx_messages_conv_created`, partial `idx_messages_unread_partial`, and partial FK indexes) in `server/migrations/` and `server/migrations/sqls/`
-- [ ] T004 Create second `db-migrate` migration (`<ts2>-direct-messages-state-blocks.js`, `up.sql`, `down.sql`) for `conversation_user_state` (`chk_cus_inbox_status`, `chk_cus_unread_nonnegative`, `chk_cus_not_self`, `idx_cus_inbox_feed`, `idx_cus_other_user_id`) and `user_blocks` (`chk_user_blocks_no_self`, `idx_user_blocks_blocked_id`) in `server/migrations/` and `server/migrations/sqls/` (depends on T003)
-- [ ] T005 Verify Phase 2A schema gate: run `cd server && pnpm run migrate:up && pnpm run migrate:down -c 2 && pnpm run migrate:up` and confirm via `psql` that `chk_messages_no_self` and `chk_messages_content_length` reject self-DMs and blank/`>2000`-char payloads with SQLSTATE `23514`
+- [X] T003 Create first `db-migrate` migration (`<ts1>-direct-messages-core.js`, `up.sql`, `down.sql`) for `link_previews` (surrogate PK, `UNIQUE(url)`, `idx_link_previews_last_accessed`) and `messages` (nullable `ON DELETE SET NULL` participant FKs, immutable `conversation_key`, `chk_messages_no_self`, `chk_messages_content_length`, `chk_messages_read_consistency`, `idx_messages_conv_created`, partial `idx_messages_unread_partial`, and partial FK indexes) in `server/migrations/` and `server/migrations/sqls/`
+- [X] T004 Create second `db-migrate` migration (`<ts2>-direct-messages-state-blocks.js`, `up.sql`, `down.sql`) for `conversation_user_state` (`chk_cus_inbox_status`, `chk_cus_unread_nonnegative`, `chk_cus_not_self`, `idx_cus_inbox_feed`, `idx_cus_other_user_id`) and `user_blocks` (`chk_user_blocks_no_self`, `idx_user_blocks_blocked_id`) in `server/migrations/` and `server/migrations/sqls/` (depends on T003)
+- [X] T005 Verify Phase 2A schema gate: run `cd server && pnpm run migrate:up && pnpm run migrate:down -c 2 && pnpm run migrate:up` and confirm via `psql` that `chk_messages_no_self` and `chk_messages_content_length` reject self-DMs and blank/`>2000`-char payloads with SQLSTATE `23514`
 - [ ] T006 [P] Define strict TypeScript DM contracts (`TLinkPreview`, `TMessage`, `TOtherParticipant`, `TConversation`, `TBlockEntry`) and canonical `buildConversationKey` helper in `server/src/types/message.ts`
 - [ ] T007 [P] Parameterize `validateFileMime(buffer, allowedMimes?)` to support DM-specific MIME allow-list `['image/jpeg', 'image/png', 'image/webp']` while preserving existing defaults in `server/src/utilities/uploadValidation.ts`
 - [ ] T008 [P] Implement `IMediaStorage` interface and `LocalDiskMediaStorage` (UUID filenames, strict namespace/filename regex, non-enumerable `storage/dm-media` layout) in `server/src/services/mediaStorage.ts`
