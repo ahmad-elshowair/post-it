@@ -253,10 +253,56 @@ const getMessageMedia = async (req: ICustomRequest, res: Response, next: NextFun
   }
 };
 
+// ───── READ RECEIPTS ──────────────────────────────
+
+/**
+ * Idempotently mark all incoming non-deleted unread messages in an accepted conversation as read
+ * (`inbox_status = 'inbox'`), resetting `unread_count = 0`. Rejects pending requests (`403`).
+ *
+ * @route PATCH /api/messages/read/:userId
+ * @returns `200` with `{ markedCount, readAt }`; `401` unauthenticated; `403` if pending request
+ */
+const markConversationAsRead = async (req: ICustomRequest, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
+    }
+
+    const result = await message_model.markConversationAsRead(userId, req.params.userId);
+    return sendResponse.success(res, result, 200);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * Idempotently mark a single incoming message as read for the authenticated recipient,
+ * preserving the original `readAt` on repeat calls and decrementing `unread_count` at most once.
+ *
+ * @route PATCH /api/messages/:messageId/read
+ * @returns `200` with `{ messageId, isRead: true, readAt }`; `401` unauthenticated; `403` sender/non-party/request; `404` missing
+ */
+const markMessageAsRead = async (req: ICustomRequest, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
+    }
+
+    const result = await message_model.markMessageAsRead(userId, req.params.messageId);
+    return sendResponse.success(res, result, 200);
+  } catch (error) {
+    return next(error);
+  }
+};
+
 export default {
   sendMessage,
   getMessageMedia,
   getConversations,
   getConversationByUser,
   getConversationByKey,
+  markConversationAsRead,
+  markMessageAsRead,
 };

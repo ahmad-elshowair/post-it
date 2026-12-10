@@ -82,6 +82,22 @@ messageRoutes.get(
   messageController.getConversationByUser,
 );
 
+messageRoutes.patch(
+  '/read/:userId',
+  authorize_user,
+  validateUUID('userId', 'User ID'),
+  validationMiddleware,
+  messageController.markConversationAsRead,
+);
+
+messageRoutes.patch(
+  '/:messageId/read',
+  authorize_user,
+  validateUUID('messageId', 'Message ID'),
+  validationMiddleware,
+  messageController.markMessageAsRead,
+);
+
 messageRoutes.post(
   '/:recipientId',
   authorize_user,

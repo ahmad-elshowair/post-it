@@ -586,8 +586,9 @@ export default class MessageModel {
             const stateRes = await client.query<{
               inbox_status: TInboxStatus;
               unread_count: number;
+              last_read_at: Date | string | null;
             }>(
-              `SELECT inbox_status, unread_count
+              `SELECT inbox_status, unread_count, last_read_at
                FROM conversation_user_state
                WHERE user_id = $1 AND conversation_key = $2
                FOR UPDATE`,
@@ -596,50 +597,7 @@ export default class MessageModel {
 
             const state = stateRes.rows[0];
             if (state && state.inbox_status === 'inbox') {
-              const markedRes = await client.query<{
-                message_id: string;
-                created_at: Date | string;
-              }>(
-                `UPDATE messages
-                 SET is_read = TRUE,
-                     read_at = CURRENT_TIMESTAMP,
-                     updated_at = CURRENT_TIMESTAMP
-                 WHERE conversation_key = $1
-                   AND recipient_id = $2
-                   AND is_read = FALSE
-                   AND deleted_by_recipient = FALSE
-                 RETURNING message_id, created_at`,
-                [canonicalKey, viewerId],
-              );
-
-              if (markedRes.rows.length > 0) {
-                const latestMarked = markedRes.rows.reduce((best, curr) => {
-                  const bestTime = new Date(best.created_at).getTime();
-                  const currTime = new Date(curr.created_at).getTime();
-                  if (currTime !== bestTime) {
-                    return currTime > bestTime ? curr : best;
-                  }
-                  return curr.message_id > best.message_id ? curr : best;
-                });
-
-                await client.query(
-                  `UPDATE conversation_user_state
-                   SET unread_count = 0,
-                       last_read_message_id = $3,
-                       last_read_at = CURRENT_TIMESTAMP,
-                       updated_at = CURRENT_TIMESTAMP
-                   WHERE user_id = $1 AND conversation_key = $2`,
-                  [viewerId, canonicalKey, latestMarked.message_id],
-                );
-              } else if (state.unread_count !== 0) {
-                await client.query(
-                  `UPDATE conversation_user_state
-                   SET unread_count = 0,
-                       updated_at = CURRENT_TIMESTAMP
-                   WHERE user_id = $1 AND conversation_key = $2`,
-                  [viewerId, canonicalKey],
-                );
-              }
+              await this.markIncomingInboxMessagesRead(client, viewerId, canonicalKey, state);
             }
 
             await client.query('COMMIT');
@@ -757,5 +715,244 @@ export default class MessageModel {
         ...(previousCursor !== undefined && { previousCursor }),
       },
     };
+  }
+
+  private async withTransaction<T>(
+    requestPath: string,
+    fn: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    return withRetry(
+      async () => {
+        const client: PoolClient = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          const result = await fn(client);
+          await client.query('COMMIT');
+          return result;
+        } catch (error) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          throw error;
+        } finally {
+          client.release();
+        }
+      },
+      {
+        signal: shutdownController.signal,
+        requestPath,
+      },
+    );
+  }
+
+  private async markIncomingInboxMessagesRead(
+    client: PoolClient,
+    viewerId: string,
+    conversationKey: string,
+    state: { unread_count: number; last_read_at: Date | string | null },
+  ): Promise<{ markedCount: number; readAt: string | null }> {
+    const markedRes = await client.query<{
+      message_id: string;
+      created_at: Date | string;
+      read_at: Date | string;
+    }>(
+      `UPDATE messages
+       SET is_read = TRUE,
+           read_at = COALESCE(read_at, CURRENT_TIMESTAMP),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE conversation_key = $1
+         AND recipient_id = $2
+         AND is_read = FALSE
+         AND deleted_by_recipient = FALSE
+       RETURNING message_id, created_at, read_at`,
+      [conversationKey, viewerId],
+    );
+
+    if (markedRes.rows.length > 0) {
+      const latestMarked = markedRes.rows.reduce((best, curr) => {
+        const bestTime = new Date(best.created_at).getTime();
+        const currTime = new Date(curr.created_at).getTime();
+        if (currTime !== bestTime) {
+          return currTime > bestTime ? curr : best;
+        }
+        return curr.message_id > best.message_id ? curr : best;
+      });
+
+      await client.query(
+        `UPDATE conversation_user_state
+         SET unread_count = 0,
+             last_read_message_id = $3,
+             last_read_at = $4,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE user_id = $1 AND conversation_key = $2`,
+        [viewerId, conversationKey, latestMarked.message_id, latestMarked.read_at],
+      );
+
+      return {
+        markedCount: markedRes.rows.length,
+        readAt: toIsoString(latestMarked.read_at),
+      };
+    }
+
+    if (state.unread_count !== 0) {
+      await client.query(
+        `UPDATE conversation_user_state
+         SET unread_count = 0,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE user_id = $1 AND conversation_key = $2`,
+        [viewerId, conversationKey],
+      );
+    }
+
+    return {
+      markedCount: 0,
+      readAt: state.last_read_at ? toIsoString(state.last_read_at) : null,
+    };
+  }
+
+  /**
+   * Idempotently mark all incoming non-deleted messages in an `'inbox'` conversation as read
+   * and zero the caller's `unread_count` inside a retryable transaction. Rejects pending
+   * `'request'` threads (`403`) so previews never trigger read receipts.
+   *
+   * @returns Count of newly marked messages and effective `readAt` timestamp
+   * @throws AppError `403` when the conversation is a pending message request
+   */
+  async markConversationAsRead(
+    viewerId: string,
+    otherUserId: string,
+  ): Promise<{ markedCount: number; readAt: string | null }> {
+    const conversationKey = buildConversationKey(viewerId, otherUserId);
+
+    return this.withTransaction('MessageModel.markConversationAsRead', async (client) => {
+      const stateRes = await client.query<{
+        inbox_status: TInboxStatus;
+        unread_count: number;
+        last_read_at: Date | string | null;
+      }>(
+        `SELECT inbox_status, unread_count, last_read_at
+         FROM conversation_user_state
+         WHERE user_id = $1 AND conversation_key = $2
+         FOR UPDATE`,
+        [viewerId, conversationKey],
+      );
+
+      const state = stateRes.rows[0];
+      if (!state) {
+        return { markedCount: 0, readAt: null };
+      }
+
+      if (state.inbox_status !== 'inbox') {
+        throw new AppError('Cannot mark a pending message request as read', 403);
+      }
+
+      return this.markIncomingInboxMessagesRead(client, viewerId, conversationKey, state);
+    });
+  }
+
+  /**
+   * Idempotently mark a single incoming message as read (`recipient_id = viewerId`) and
+   * decrement `conversation_user_state.unread_count` inside a transaction that locks
+   * `conversation_user_state` before `messages` to avoid deadlocks. Preserves original `readAt`
+   * on repeat calls and rejects sender, non-party, or `'request'` access (`403`).
+   *
+   * @returns Message read receipt status and immutable `readAt` timestamp
+   * @throws AppError `404` if missing or deleted for recipient; `403` if sender, non-party, or request
+   */
+  async markMessageAsRead(
+    viewerId: string,
+    messageId: string,
+  ): Promise<{ messageId: string; isRead: true; readAt: string }> {
+    return this.withTransaction('MessageModel.markMessageAsRead', async (client) => {
+      const lookupRes = await client.query<{
+        conversation_key: string;
+        recipient_id: string | null;
+        deleted_by_recipient: boolean;
+      }>(
+        `SELECT conversation_key, recipient_id, deleted_by_recipient
+         FROM messages
+         WHERE message_id = $1`,
+        [messageId],
+      );
+
+      const initialRow = lookupRes.rows[0];
+      if (!initialRow) {
+        throw new AppError('Message not found', 404);
+      }
+      if (initialRow.recipient_id?.toLowerCase() !== viewerId.toLowerCase()) {
+        throw new AppError('You are not authorized to mark this message as read', 403);
+      }
+      if (initialRow.deleted_by_recipient) {
+        throw new AppError('Message not found', 404);
+      }
+
+      // Lock conversation_user_state before messages to maintain consistent lock order
+      const stateRes = await client.query<{ inbox_status: TInboxStatus }>(
+        `SELECT inbox_status
+         FROM conversation_user_state
+         WHERE user_id = $1 AND conversation_key = $2
+         FOR UPDATE`,
+        [viewerId, initialRow.conversation_key],
+      );
+
+      const state = stateRes.rows[0];
+      if (!state || state.inbox_status !== 'inbox') {
+        throw new AppError('Cannot mark a pending message request as read', 403);
+      }
+
+      const lockedMsgRes = await client.query<{
+        message_id: string;
+        is_read: boolean;
+        read_at: Date | string | null;
+        deleted_by_recipient: boolean;
+      }>(
+        `SELECT message_id, is_read, read_at, deleted_by_recipient
+         FROM messages
+         WHERE message_id = $1
+         FOR UPDATE`,
+        [messageId],
+      );
+
+      const lockedMsg = lockedMsgRes.rows[0];
+      if (!lockedMsg || lockedMsg.deleted_by_recipient) {
+        throw new AppError('Message not found', 404);
+      }
+
+      if (lockedMsg.is_read && lockedMsg.read_at) {
+        return {
+          messageId: lockedMsg.message_id,
+          isRead: true,
+          readAt: toIsoString(lockedMsg.read_at),
+        };
+      }
+
+      const updatedMsgRes = await client.query<{
+        message_id: string;
+        read_at: Date | string;
+      }>(
+        `UPDATE messages
+         SET is_read = TRUE,
+             read_at = COALESCE(read_at, CURRENT_TIMESTAMP),
+             updated_at = CURRENT_TIMESTAMP
+         WHERE message_id = $1
+         RETURNING message_id, read_at`,
+        [messageId],
+      );
+      const updatedMsg = updatedMsgRes.rows[0];
+
+      await client.query(
+        `UPDATE conversation_user_state
+         SET unread_count = GREATEST(unread_count - 1, 0),
+             last_read_message_id = $3,
+             last_read_at = $4,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE user_id = $1 AND conversation_key = $2`,
+        [viewerId, initialRow.conversation_key, updatedMsg.message_id, updatedMsg.read_at],
+      );
+
+      return {
+        messageId: updatedMsg.message_id,
+        isRead: true,
+        readAt: toIsoString(updatedMsg.read_at),
+      };
+    });
   }
 }

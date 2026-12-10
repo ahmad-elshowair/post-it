@@ -96,10 +96,10 @@
 
 **Independent Test**: Have Alice send 2 messages to Bob (`inbox_status = 'inbox'`), mark one via `PATCH /api/messages/:messageId/read` and the rest via `PATCH /api/messages/read/:userId`, verify `unreadCount` decrements accurately, `readAt` never changes on repeat calls, and sender receives `403` when attempting to mark their own sent message read.
 
-- [ ] T028 [US4] Implement `markConversationAsRead` and `markMessageAsRead` inside `BEGIN`/`COMMIT` `withRetry` transactions in `server/src/models/message.ts` (lock `conversation_user_state` row `FOR UPDATE`, enforce `inbox_status = 'inbox'` returning `403` on pending `'request'` and `recipient_id = viewer_id` and `deleted_by_recipient = FALSE`, set `read_at = COALESCE(read_at, CURRENT_TIMESTAMP)` and explicit `updated_at = CURRENT_TIMESTAMP`, update `unread_count` and `last_read_message_id`/`last_read_at`/`updated_at`) (depends on T024)
-- [ ] T029 [US4] Implement `markConversationAsRead` and `markMessageAsRead` controller handlers in `server/src/controllers/messageController.ts` (depends on T028)
-- [ ] T030 [US4] Register `PATCH /read/:userId` before `PATCH /:messageId/read` with `validateUUID` and `validationMiddleware` in `server/src/routes/apis/messageRoutes.ts` (depends on T029)
-- [ ] T031 [US4] Verify US4 gate: run `cd server && npx tsc --noEmit && pnpm run lint && pnpm run prettier:check` and verify single-message and full-conversation read receipts, idempotent `readAt`, `403` when sender attempts `PATCH /:messageId/read`, and zero unread drift
+- [X] T028 [US4] Implement `markConversationAsRead` and `markMessageAsRead` inside `BEGIN`/`COMMIT` `withRetry` transactions in `server/src/models/message.ts` (lock `conversation_user_state` row `FOR UPDATE`, enforce `inbox_status = 'inbox'` returning `403` on pending `'request'` and `recipient_id = viewer_id` and `deleted_by_recipient = FALSE`, set `read_at = COALESCE(read_at, CURRENT_TIMESTAMP)` and explicit `updated_at = CURRENT_TIMESTAMP`, update `unread_count` and `last_read_message_id`/`last_read_at`/`updated_at`) (depends on T024)
+- [X] T029 [US4] Implement `markConversationAsRead` and `markMessageAsRead` controller handlers in `server/src/controllers/messageController.ts` (depends on T028)
+- [X] T030 [US4] Register `PATCH /read/:userId` before `PATCH /:messageId/read` with `validateUUID` and `validationMiddleware` in `server/src/routes/apis/messageRoutes.ts` (depends on T029)
+- [X] T031 [US4] Verify US4 gate: run `cd server && npx tsc --noEmit && pnpm run lint && pnpm run prettier:check` and verify single-message and full-conversation read receipts, idempotent `readAt`, `403` when sender attempts `PATCH /:messageId/read`, and zero unread drift
 
 **Checkpoint**: US4 complete — explicit and implicit read receipts are consistent and idempotent.
 
