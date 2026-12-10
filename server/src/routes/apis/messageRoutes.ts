@@ -66,6 +66,54 @@ messageRoutes.get(
 );
 
 messageRoutes.get(
+  '/requests',
+  authorize_user,
+  paginationValidator,
+  validationMiddleware,
+  messageController.getRequests,
+);
+
+messageRoutes.post(
+  '/requests/:userId/accept',
+  authorize_user,
+  validateUUID('userId', 'User ID'),
+  validationMiddleware,
+  messageController.acceptRequest,
+);
+
+messageRoutes.post(
+  '/requests/:userId/decline',
+  authorize_user,
+  validateUUID('userId', 'User ID'),
+  validationMiddleware,
+  messageController.declineRequest,
+);
+
+messageRoutes.get(
+  '/blocks',
+  authorize_user,
+  paginationValidator,
+  validationMiddleware,
+  messageController.getBlocks,
+);
+
+messageRoutes.post(
+  '/blocks/:userId',
+  authorize_user,
+  validateUUID('userId', 'User ID'),
+  validationMiddleware,
+  messageController.blockUser,
+);
+
+messageRoutes.delete(
+  '/blocks/:userId',
+  authorize_user,
+  validateUUID('userId', 'User ID'),
+  validationMiddleware,
+  messageController.unblockUser,
+);
+
+messageRoutes.get(
   '/media/:namespace/:filename',
   authorize_user,
   validateMediaParams,

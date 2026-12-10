@@ -9,6 +9,7 @@ import linkPreviewService, {
 import mediaStorage from '../services/mediaStorage.js';
 import {
   buildConversationKey,
+  type TBlockEntry,
   type TDmMediaNamespace,
   type TLinkPreview,
   type TMessage,
@@ -320,6 +321,133 @@ const deleteMessage = async (req: ICustomRequest, res: Response, next: NextFunct
   }
 };
 
+// ───── MESSAGE REQUESTS & USER BLOCKS ──────────────────────────────
+
+/**
+ * List pending non-mutual message requests (`inbox_status = 'request'`) ordered most-recent-first.
+ *
+ * @route GET /api/messages/requests
+ * @returns `200` with paginated `TConversation[]`; `400` malformed cursor; `401` unauthenticated
+ */
+const getRequests = async (req: ICustomRequest, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
+    }
+
+    const { limit, cursor, direction } = parsePaginationQuery(req);
+    const result = await message_model.getMessageRequests(userId, { limit, cursor, direction });
+    return sendResponse.success<IPaginatedResult<TConversation>>(res, result, 200);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * Accept a pending message request from `:userId`, promoting the thread to `'inbox'` and
+ * marking incoming non-deleted messages read.
+ *
+ * @route POST /api/messages/requests/:userId/accept
+ * @returns `200` with `{ conversationKey, inboxStatus: 'inbox' }`; `401` unauthenticated; `404` missing request
+ */
+const acceptRequest = async (req: ICustomRequest, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
+    }
+
+    const result = await message_model.acceptMessageRequest(userId, req.params.userId);
+    return sendResponse.success(res, result, 200);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * Decline a pending message request from `:userId`, soft-deleting incoming messages on the
+ * recipient's side without marking them read while keeping `'request'` routing for future DMs.
+ *
+ * @route POST /api/messages/requests/:userId/decline
+ * @returns `200` with `{ conversationKey, declined: true }`; `401` unauthenticated; `404` missing request
+ */
+const declineRequest = async (req: ICustomRequest, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
+    }
+
+    const result = await message_model.declineMessageRequest(userId, req.params.userId);
+    return sendResponse.success(res, result, 200);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * List users currently blocked by the authenticated caller using keyset pagination.
+ *
+ * @route GET /api/messages/blocks
+ * @returns `200` with paginated `TBlockEntry[]`; `400` malformed cursor; `401` unauthenticated
+ */
+const getBlocks = async (req: ICustomRequest, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
+    }
+
+    const { limit, cursor, direction } = parsePaginationQuery(req);
+    const result = await message_model.listBlockedUsers(userId, { limit, cursor, direction });
+    return sendResponse.success<IPaginatedResult<TBlockEntry>>(res, result, 200);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * Idempotently block `:userId` from exchanging direct messages with the caller while preserving
+ * existing thread history.
+ *
+ * @route POST /api/messages/blocks/:userId
+ * @returns `200` with `{ blockedUserId, blocked: true }`; `401` unauthenticated; `404` user missing; `422` self-block
+ */
+const blockUser = async (req: ICustomRequest, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
+    }
+
+    const result = await message_model.blockUser(userId, req.params.userId);
+    return sendResponse.success(res, result, 200);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * Idempotently remove a DM block against `:userId` while preserving history and request routing.
+ *
+ * @route DELETE /api/messages/blocks/:userId
+ * @returns `200` with `{ blockedUserId, blocked: false }`; `401` unauthenticated
+ */
+const unblockUser = async (req: ICustomRequest, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
+    }
+
+    const result = await message_model.unblockUser(userId, req.params.userId);
+    return sendResponse.success(res, result, 200);
+  } catch (error) {
+    return next(error);
+  }
+};
+
 export default {
   sendMessage,
   getMessageMedia,
@@ -329,4 +457,10 @@ export default {
   markConversationAsRead,
   markMessageAsRead,
   deleteMessage,
+  getRequests,
+  acceptRequest,
+  declineRequest,
+  getBlocks,
+  blockUser,
+  unblockUser,
 };

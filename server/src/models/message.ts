@@ -4,6 +4,7 @@ import type { IPaginatedResult } from '../interfaces/IPagination.js';
 import {
   buildConversationKey,
   DELETED_USER_DISPLAY_NAME,
+  TBlockEntry,
   TConversation,
   TInboxStatus,
   TLinkPreview,
@@ -131,6 +132,22 @@ type TMessageWithPreviewRow = TMessageRow & {
   lp_description: string | null;
   lp_site_name: string | null;
   lp_thumbnail_url: string | null;
+};
+
+type TListBlocksOptions = {
+  limit?: number;
+  cursor?: string;
+  direction?: 'next' | 'previous';
+};
+
+type TBlockRow = {
+  blocked_id: string;
+  user_name: string;
+  first_name: string | null;
+  last_name: string | null;
+  picture: string | null;
+  created_at: Date | string;
+  cursor_ts: string;
 };
 
 // ───── ROW MAPPING HELPERS ──────────────────────────────
@@ -1046,20 +1063,11 @@ export default class MessageModel {
         const unreadDecrement = isRecipient && !locked.is_read ? 1 : 0;
 
         if (state.last_visible_message_id === messageId) {
-          const nextVisibleRes = await client.query<{
-            message_id: string;
-            created_at: Date | string;
-          }>(
-            `SELECT message_id, created_at
-             FROM messages
-             WHERE conversation_key = $1
-               AND (sender_id IS DISTINCT FROM $2 OR deleted_by_sender = FALSE)
-               AND (recipient_id IS DISTINCT FROM $2 OR deleted_by_recipient = FALSE)
-             ORDER BY created_at DESC, message_id DESC
-             LIMIT 1`,
-            [initialRow.conversation_key, viewerId],
+          const nextVisible = await this.findLatestVisibleMessage(
+            client,
+            initialRow.conversation_key,
+            viewerId,
           );
-          const nextVisible = nextVisibleRes.rows[0];
 
           await client.query(
             `UPDATE conversation_user_state
@@ -1089,5 +1097,289 @@ export default class MessageModel {
 
       return { messageId: locked.message_id, deleted: true };
     });
+  }
+
+  private async findLatestVisibleMessage(
+    client: PoolClient,
+    conversationKey: string,
+    viewerId: string,
+  ): Promise<{ message_id: string; created_at: Date | string } | undefined> {
+    const res = await client.query<{ message_id: string; created_at: Date | string }>(
+      `SELECT message_id, created_at
+       FROM messages
+       WHERE conversation_key = $1
+         AND (sender_id IS DISTINCT FROM $2 OR deleted_by_sender = FALSE)
+         AND (recipient_id IS DISTINCT FROM $2 OR deleted_by_recipient = FALSE)
+       ORDER BY created_at DESC, message_id DESC
+       LIMIT 1`,
+      [conversationKey, viewerId],
+    );
+    return res.rows[0];
+  }
+
+  /**
+   * Fetch keyset-paginated pending message-request conversations (`inbox_status = 'request'`).
+   *
+   * @returns Most-recent-first page of `TConversation` request entries
+   */
+  async getMessageRequests(
+    userId: string,
+    options: Omit<TListConversationsOptions, 'inboxStatus'> = {},
+  ): Promise<IPaginatedResult<TConversation>> {
+    return this.getConversations(userId, { ...options, inboxStatus: 'request' });
+  }
+
+  /**
+   * Promote a pending message request to `'inbox'`, mark all incoming non-deleted messages
+   * read, and zero `unread_count` inside a retryable transaction.
+   *
+   * @returns Promoted conversation key and updated `'inbox'` status
+   * @throws AppError `404` when no pending request exists for that sender
+   */
+  async acceptMessageRequest(
+    viewerId: string,
+    senderUserId: string,
+  ): Promise<{ conversationKey: string; inboxStatus: 'inbox' }> {
+    const conversationKey = buildConversationKey(viewerId, senderUserId);
+
+    return this.withTransaction('MessageModel.acceptMessageRequest', async (client) => {
+      const stateRes = await client.query<{
+        inbox_status: TInboxStatus;
+        unread_count: number;
+        last_read_at: Date | string | null;
+      }>(
+        `SELECT inbox_status, unread_count, last_read_at
+         FROM conversation_user_state
+         WHERE user_id = $1 AND conversation_key = $2
+         FOR UPDATE`,
+        [viewerId, conversationKey],
+      );
+
+      const state = stateRes.rows[0];
+      if (!state || state.inbox_status !== 'request') {
+        throw new AppError('Message request not found', 404);
+      }
+
+      await client.query(
+        `UPDATE conversation_user_state
+         SET inbox_status = 'inbox',
+             updated_at = CURRENT_TIMESTAMP
+         WHERE user_id = $1 AND conversation_key = $2`,
+        [viewerId, conversationKey],
+      );
+
+      await this.markIncomingInboxMessagesRead(client, viewerId, conversationKey, state);
+
+      return { conversationKey, inboxStatus: 'inbox' };
+    });
+  }
+
+  /**
+   * Decline a pending message request by soft-deleting incoming messages on the recipient's side
+   * without setting `is_read`/`read_at`, zeroing `unread_count`, and recomputing
+   * `last_visible_message_id` while retaining `'request'` routing for future non-blocked DMs.
+   *
+   * @returns Declined confirmation with canonical `conversationKey`
+   * @throws AppError `404` when no pending request exists for that sender
+   */
+  async declineMessageRequest(
+    viewerId: string,
+    senderUserId: string,
+  ): Promise<{ conversationKey: string; declined: true }> {
+    const conversationKey = buildConversationKey(viewerId, senderUserId);
+
+    return this.withTransaction('MessageModel.declineMessageRequest', async (client) => {
+      // Lock conversation_user_state before updating messages (consistent lock order)
+      const stateRes = await client.query<{ inbox_status: TInboxStatus }>(
+        `SELECT inbox_status
+         FROM conversation_user_state
+         WHERE user_id = $1 AND conversation_key = $2
+         FOR UPDATE`,
+        [viewerId, conversationKey],
+      );
+
+      const state = stateRes.rows[0];
+      if (!state || state.inbox_status !== 'request') {
+        throw new AppError('Message request not found', 404);
+      }
+
+      await client.query(
+        `UPDATE messages
+         SET deleted_by_recipient = TRUE,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE conversation_key = $1
+           AND recipient_id = $2
+           AND deleted_by_recipient = FALSE`,
+        [conversationKey, viewerId],
+      );
+
+      const nextVisible = await this.findLatestVisibleMessage(client, conversationKey, viewerId);
+
+      await client.query(
+        `UPDATE conversation_user_state
+         SET unread_count = 0,
+             last_visible_message_id = $3,
+             last_visible_message_at = $4,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE user_id = $1 AND conversation_key = $2`,
+        [
+          viewerId,
+          conversationKey,
+          nextVisible ? nextVisible.message_id : null,
+          nextVisible ? nextVisible.created_at : null,
+        ],
+      );
+
+      return { conversationKey, declined: true };
+    });
+  }
+
+  /**
+   * Fetch keyset-paginated users currently blocked by `blockerId`, ordered most-recently-blocked first.
+   *
+   * @returns Page of `TBlockEntry` items with opaque composite cursors
+   * @throws AppError `400` if `cursor` is malformed
+   */
+  async listBlockedUsers(
+    blockerId: string,
+    options: TListBlocksOptions = {},
+  ): Promise<IPaginatedResult<TBlockEntry>> {
+    const rawLimit = options.limit ?? DEFAULT_CONVERSATION_LIMIT;
+    const limit = Math.min(Math.max(1, Math.trunc(rawLimit)), MAX_CONVERSATION_LIMIT);
+    const direction = options.direction === 'previous' ? 'previous' : 'next';
+    const parsedCursor = options.cursor ? decodeCompositeCursor(options.cursor) : null;
+    const isBackward = direction === 'previous' && Boolean(parsedCursor);
+
+    const params: unknown[] = [blockerId];
+    let cursorClause = '';
+    const orderClause = isBackward
+      ? 'ORDER BY ub.created_at ASC, ub.blocked_id ASC'
+      : 'ORDER BY ub.created_at DESC, ub.blocked_id DESC';
+
+    if (parsedCursor) {
+      params.push(parsedCursor.ts, parsedCursor.id);
+      cursorClause = isBackward
+        ? 'AND (ub.created_at, ub.blocked_id) > ($2::timestamptz, $3::uuid)'
+        : 'AND (ub.created_at, ub.blocked_id) < ($2::timestamptz, $3::uuid)';
+    }
+
+    params.push(limit + 1);
+    const limitParamRef = `$${params.length}`;
+
+    const result: QueryResult<TBlockRow> = await pool.query(
+      `SELECT
+         ub.blocked_id,
+         u.user_name,
+         u.first_name,
+         u.last_name,
+         u.picture,
+         ub.created_at,
+         to_char(
+           ub.created_at AT TIME ZONE 'UTC',
+           'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'
+         ) AS cursor_ts
+       FROM user_blocks ub
+       INNER JOIN users u
+         ON u.user_id = ub.blocked_id
+       WHERE ub.blocker_id = $1
+         ${cursorClause}
+       ${orderClause}
+       LIMIT ${limitParamRef}`,
+      params,
+    );
+
+    const hasMore = result.rows.length > limit;
+    const slicedRows = result.rows.slice(0, limit);
+    if (isBackward) {
+      slicedRows.reverse();
+    }
+
+    const data: TBlockEntry[] = slicedRows.map((row) => ({
+      blockedUserId: row.blocked_id,
+      userName: row.user_name,
+      firstName: row.first_name,
+      lastName: row.last_name,
+      picture: row.picture,
+      createdAt: toIsoString(row.created_at),
+    }));
+
+    const firstRow = slicedRows[0];
+    const lastRow = slicedRows[slicedRows.length - 1];
+
+    const nextCursor = isBackward
+      ? lastRow
+        ? encodeCompositeCursor(lastRow.cursor_ts, lastRow.blocked_id)
+        : undefined
+      : hasMore && lastRow
+        ? encodeCompositeCursor(lastRow.cursor_ts, lastRow.blocked_id)
+        : undefined;
+
+    const previousCursor = isBackward
+      ? hasMore && firstRow
+        ? encodeCompositeCursor(firstRow.cursor_ts, firstRow.blocked_id)
+        : undefined
+      : parsedCursor && firstRow
+        ? encodeCompositeCursor(firstRow.cursor_ts, firstRow.blocked_id)
+        : undefined;
+
+    return {
+      data,
+      pagination: {
+        hasMore,
+        ...(nextCursor !== undefined && { nextCursor }),
+        ...(previousCursor !== undefined && { previousCursor }),
+      },
+    };
+  }
+
+  /**
+   * Idempotently block a target user from exchanging future DMs with `blockerId` while
+   * preserving existing message history.
+   *
+   * @returns Confirmation `{ blockedUserId, blocked: true }`
+   * @throws AppError `422` on self-block, or `404` if target user does not exist
+   */
+  async blockUser(
+    blockerId: string,
+    targetUserId: string,
+  ): Promise<{ blockedUserId: string; blocked: true }> {
+    if (blockerId.toLowerCase() === targetUserId.toLowerCase()) {
+      throw new AppError('Cannot block yourself', 422);
+    }
+
+    return this.withTransaction('MessageModel.blockUser', async (client) => {
+      const targetCheck = await client.query<{ user_id: string }>(
+        `SELECT user_id FROM users WHERE user_id = $1 LIMIT 1`,
+        [targetUserId],
+      );
+      if ((targetCheck.rowCount ?? 0) === 0) {
+        throw new AppError('User not found', 404);
+      }
+
+      await client.query(
+        `INSERT INTO user_blocks (blocker_id, blocked_id)
+         VALUES ($1, $2)
+         ON CONFLICT (blocker_id, blocked_id) DO NOTHING`,
+        [blockerId, targetUserId],
+      );
+
+      return { blockedUserId: targetUserId, blocked: true };
+    });
+  }
+
+  /**
+   * Idempotently remove a DM block while preserving existing message history and inbox routing state.
+   *
+   * @returns Confirmation `{ blockedUserId, blocked: false }`
+   */
+  async unblockUser(
+    blockerId: string,
+    targetUserId: string,
+  ): Promise<{ blockedUserId: string; blocked: false }> {
+    await pool.query(`DELETE FROM user_blocks WHERE blocker_id = $1 AND blocked_id = $2`, [
+      blockerId,
+      targetUserId,
+    ]);
+    return { blockedUserId: targetUserId, blocked: false };
   }
 }
