@@ -63,11 +63,11 @@ export type TBlockEntry = {
 // ───── CONVERSATION KEY HELPER ──────────────────────────────
 
 /**
- * Derive the canonical 73-character conversation key for an unordered user pair.
+ * Derive the deterministic, order-independent 73-character `uuidA:uuidB` key for
+ * a DM pair. Persisted on messages so threads remain grouped even if a participant
+ * account is deleted and `sender_id`/`recipient_id` becomes `NULL`.
  *
- * @param userA - First participant UUID
- * @param userB - Second participant UUID
- * @returns Lowercased sorted `uuidA:uuidB` key
+ * @returns Lowercased sorted `uuidA:uuidB` conversation key
  */
 export function buildConversationKey(userA: string, userB: string): string {
   const a = userA.toLowerCase();

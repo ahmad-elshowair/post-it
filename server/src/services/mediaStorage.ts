@@ -73,12 +73,12 @@ export class LocalDiskMediaStorage implements IMediaStorage {
   }
 
   /**
-   * Persist validated image bytes under a non-enumerable UUIDv4 filename.
+   * Persist magic-byte-validated image bytes under a non-enumerable UUIDv4 filename
+   * (file mode `0o640`, creating the namespace directory on demand).
+   * Callers must validate `buffer` and `mime` via `detectValidatedImageMime` first.
    *
-   * @param namespace - Target media namespace ('attachments' or 'previews')
-   * @param buffer - Raw validated image bytes
-   * @param mime - Validated MIME type determining the output extension
    * @returns Generated filename and authenticated media API path
+   * @throws AppError (400) if `namespace` or `mime` is not allow-listed
    */
   async save(namespace: TDmMediaNamespace, buffer: Buffer, mime: string): Promise<TSavedMedia> {
     if (!ALLOWED_NAMESPACES.has(namespace)) {
@@ -103,11 +103,11 @@ export class LocalDiskMediaStorage implements IMediaStorage {
   }
 
   /**
-   * Open a read stream for a stored media file after strict path validation.
+   * Open a read stream for a stored media file after strict namespace, UUIDv4 filename,
+   * and directory-boundary validation.
    *
-   * @param namespace - Source media namespace
-   * @param filename - Validated UUIDv4 filename with extension
-   * @returns Stream, Content-Type, and byte size, or null when missing
+   * @returns Read stream, MIME type, and byte size, or `null` if missing/not a file
+   * @throws AppError (400) on invalid namespace, filename, or path traversal attempt
    */
   async getReadStream(
     namespace: TDmMediaNamespace,
@@ -140,10 +140,10 @@ export class LocalDiskMediaStorage implements IMediaStorage {
   }
 
   /**
-   * Delete a stored media file if it exists, ignoring ENOENT.
+   * Delete a stored media file idempotently after strict path validation.
+   * Ignores `ENOENT`; rethrows unexpected filesystem errors.
    *
-   * @param namespace - Target media namespace
-   * @param filename - Validated UUIDv4 filename with extension
+   * @throws AppError (400) on invalid namespace, filename, or path traversal attempt
    */
   async delete(namespace: TDmMediaNamespace, filename: string): Promise<void> {
     const targetPath = this.resolveSafePath(namespace, filename);

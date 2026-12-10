@@ -115,11 +115,11 @@ function parseIpv6Groups(ip: string): number[] | null {
 }
 
 /**
- * Determine whether an IPv4 or IPv6 address falls in any non-public, loopback,
- * link-local, metadata, CGNAT, multicast, or unparseable range.
+ * Check whether an IPv4 or IPv6 literal falls in any non-public range (loopback,
+ * RFC1918, link-local/cloud metadata, CGNAT, ULA, multicast, IPv4-mapped `::ffff:`,
+ * or NAT64 `64:ff9b::`). Fails closed (`true`) on unparseable inputs or zone IDs (`%`).
  *
- * @param ip - IP address literal to check
- * @returns True if the IP is blocked for outbound SSRF-safe requests
+ * @returns `true` if the address must be blocked for outbound requests
  */
 export function isBlockedIp(ip: string): boolean {
   const cleaned = ip.trim().replace(/^\[|\]$/g, '');
@@ -175,10 +175,11 @@ export function isBlockedIp(ip: string): boolean {
 // ───── URL & DNS VALIDATION ──────────────────────────────
 
 /**
- * Validate outbound HTTP(S) URL scheme, absence of credentials, ports (80/443), and hostnames.
+ * Enforce pre-DNS outbound URL rules: `http`/`https` only, no embedded credentials,
+ * standard ports (80/443), and no `localhost`/`.local`/`.internal` hostnames.
  *
- * @param rawUrl - Candidate URL string
- * @returns Parsed URL instance if valid
+ * @returns Parsed `URL` instance
+ * @throws SsrfBlockedError if the URL violates any outbound policy rule
  */
 export function validateOutboundUrl(rawUrl: string): URL {
   let parsed: URL;
@@ -221,11 +222,12 @@ export function validateOutboundUrl(rawUrl: string): URL {
 const defaultLookup: TDnsLookupFn = (hostname, options) => dns.lookup(hostname, options);
 
 /**
- * Resolve a hostname (or validate an IP literal) and verify every returned IP is public.
+ * Resolve all DNS A/AAAA records for a hostname (or validate an IP literal) and
+ * reject the host if *any* returned address is blocked, preventing DNS round-robin bypass.
  *
- * @param hostname - Hostname or bracketed IP literal
- * @param lookupFn - Optional DNS resolver override for tests
- * @returns First validated public IP and address family
+ * @param lookupFn - Optional DNS resolver override for deterministic tests
+ * @returns First validated public IP address and family to pin the outbound socket
+ * @throws SsrfBlockedError on DNS failure, empty result, or any blocked IP
  */
 export async function resolveAndValidateHost(
   hostname: string,
@@ -482,11 +484,13 @@ function performPinnedRequest(
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 /**
- * Execute an SSRF-protected HTTP(S) GET request with IP pinning and manual redirect checks.
+ * Execute an SSRF-protected HTTP(S) GET request. Pins each socket to a pre-validated
+ * public IP (defeating DNS rebinding), manually re-validates every redirect hop up to
+ * `maxRedirects`, and enforces connect/read timeouts, `Content-Type` allow-lists,
+ * and streaming byte caps.
  *
- * @param rawUrl - Initial URL to fetch
- * @param options - Timeouts, byte limits, redirect cap, Content-Type filter, and AbortSignal
- * @returns Final URL, HTTP status, Content-Type, and buffered response body
+ * @returns Final URL, HTTP status, normalized `Content-Type`, and buffered body
+ * @throws SsrfBlockedError on SSRF violation, timeout, redirect overflow, or cap breach
  */
 export async function safeFetch(
   rawUrl: string,

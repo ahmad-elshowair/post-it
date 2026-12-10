@@ -26,12 +26,13 @@ export const validateSendMessage = [
 ];
 
 /**
- * Validate `POST /api/messages/:recipientId` returning 400 on param errors and 422 on body errors.
+ * Handle validation errors for sending a direct message.
+ * Unlike the shared `validationMiddleware` (always 400), separates invalid
+ * route params (400, taking precedence) from invalid body fields (422).
+ * Must run after `validateSendMessage`.
  *
- * @param req - Express request
- * @param res - Express response
- * @param next - Express next callback
- * @returns HTTP 400 or 422 JSON error envelope when validation fails
+ * @route POST /api/messages/:recipientId
+ * @returns 400 on param errors, 422 on body errors, or calls `next()` when valid
  */
 export const sendMessageValidationMiddleware = (
   req: Request,

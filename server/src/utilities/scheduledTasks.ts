@@ -29,7 +29,8 @@ export const scheduledOrphanCleanup = () => {
 };
 
 /**
- * Schedule hourly LRU eviction for `link_previews` rows beyond the cache cap.
+ * Schedule hourly LRU eviction of `link_previews` rows exceeding the cache cap.
+ * Logs and swallows database errors so the cron loop stays alive.
  */
 export const scheduledLinkPreviewEviction = () => {
   cron.schedule('0 * * * *', async () => {

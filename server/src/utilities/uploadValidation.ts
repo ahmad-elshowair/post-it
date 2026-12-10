@@ -10,11 +10,11 @@ const MIME_TO_EXT: Record<string, TValidatedImageExt> = {
 };
 
 /**
- * Validate raw buffer magic bytes against an allowed MIME type list.
+ * Verify a buffer's actual magic bytes against `allowedMimes` (ignoring client
+ * `Content-Type` headers and extensions). Fails closed to `false` on unknown type
+ * or detection error.
  *
- * @param buffer - Uploaded or fetched file bytes
- * @param allowedMimes - Allowed MIME types (defaults to global upload config)
- * @returns True if magic bytes match an allowed MIME type
+ * @returns `true` when detected magic-byte MIME is allow-listed
  */
 export const validateFileMime = async (
   buffer: Buffer,
@@ -35,11 +35,11 @@ export const validateFileMime = async (
 };
 
 /**
- * Detect image MIME type and canonical extension from buffer magic bytes.
+ * Detect an image's MIME type from magic bytes and map it to a canonical extension
+ * (`jpg`, `png`, or `webp`) so stored filenames never trust client-provided extensions.
+ * Fails closed to `null` on detection failure, disallowed MIME, or unmapped extension.
  *
- * @param buffer - Image bytes to inspect
- * @param allowedMimes - Allowed image MIME types (defaults to DM allow-list)
- * @returns Validated MIME type and canonical extension, or null if invalid
+ * @returns Validated MIME type and canonical extension, or `null` if rejected
  */
 export const detectValidatedImageMime = async (
   buffer: Buffer,
@@ -64,7 +64,9 @@ export const detectValidatedImageMime = async (
 };
 
 /**
- * Validates the folder name to prevent path traversal and ensure it's in the allowed list.
+ * Validate an upload folder name against the configured allow-list to block path traversal.
+ *
+ * @returns `true` when `folder` is an allow-listed upload directory
  */
 export const validateFolderName = (folder: string): boolean => {
   if (!folder || typeof folder !== 'string') return false;

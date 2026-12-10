@@ -28,10 +28,10 @@ function stripTrailingPunctuation(raw: string): string {
 }
 
 /**
- * Extract the first HTTP(S) URL candidate from message text.
+ * Extract the first HTTP(S) URL candidate from message text, stripping trailing
+ * sentence punctuation (`.,!?;:`). V1 enforces at most one preview per message.
  *
- * @param content - Trimmed message content
- * @returns First extracted raw URL string, or null when absent
+ * @returns First extracted raw URL, or `null` when absent
  */
 export function extractFirstUrl(content: string): string | null {
   const match = URL_IN_TEXT_REGEX.exec(content);
@@ -44,12 +44,11 @@ export function extractFirstUrl(content: string): string | null {
 }
 
 /**
- * Validate and canonically normalize an outbound URL for cache deduplication.
- * Strips hash fragments, default ports, and tracking parameters (`utm_*`, `fbclid`, etc.),
- * and sorts remaining query parameters deterministically.
+ * Validate via `validateOutboundUrl` and canonically normalize a URL for cache
+ * deduplication. Strips hash fragments, default ports, and tracking params
+ * (`utm_*`, `fbclid`, `gclid`, `mc_cid`, `mc_eid`), then sorts remaining params.
  *
- * @param rawUrl - Candidate URL string
- * @returns Canonical URL string or null if blocked/invalid
+ * @returns Canonical URL string, or `null` if invalid or SSRF-blocked (never throws)
  */
 export function normalizeUrl(rawUrl: string): string | null {
   try {
@@ -140,11 +139,12 @@ export type TExtractedHtmlMetadata = {
 };
 
 /**
- * Extract OpenGraph, Twitter Card, and fallback HTML metadata from a fetched page.
+ * Extract sanitized page metadata with fallback precedence (`og:*` -> `twitter:*` ->
+ * `<title>` / `meta[name="description"]`). Resolves relative thumbnail URLs against
+ * `baseUrl`, validates them via `validateOutboundUrl` (dropping blocked/invalid URLs
+ * to `null`), and truncates title/description/siteName to 300/500/120 chars.
  *
- * @param html - UTF-8 HTML document slice
- * @param baseUrl - Resolved document URL used to absolutize relative image URLs
- * @returns Sanitized metadata fields and optional validated thumbnail URL
+ * @returns Sanitized metadata fields and optional SSRF-validated thumbnail URL
  */
 export function extractHtmlMetadata(html: string, baseUrl: string): TExtractedHtmlMetadata {
   const meta = parseMetaTags(html);
@@ -213,10 +213,11 @@ export class LinkPreviewService {
   }
 
   /**
-   * Look up a cached link preview by canonical URL and touch `last_accessed_at`.
+   * Look up a cached link preview by canonical URL and compute staleness against
+   * `link_preview_cache_ttl_days` for stale-while-revalidate refresh.
+   * Fires a non-blocking `last_accessed_at` update so LRU eviction retains hot entries.
    *
-   * @param normalizedUrl - Canonical normalized URL
-   * @returns Preview payload plus staleness flag for SWR refresh, or null on cache miss
+   * @returns Cached preview plus `isStale` flag, or `null` on cache miss
    */
   async findCachedPreview(
     normalizedUrl: string,
@@ -270,10 +271,11 @@ export class LinkPreviewService {
   }
 
   /**
-   * Queue an asynchronous SSRF-safe link unfurl with bounded concurrency and deduplication.
+   * Queue an asynchronous SSRF-safe link unfurl with deduplication and bounded
+   * concurrency (`MAX_CONCURRENT_UNFURLS` active, `MAX_QUEUED_URLS` queued).
+   * No-ops during graceful shutdown and drops excess URLs with a warning when full.
    *
-   * @param normalizedUrl - Canonical normalized URL
-   * @param messageId - Optional message ID to backfill once preview is stored
+   * @param messageId - Optional message ID to backfill `messages.link_preview_id` on completion
    */
   enqueueUnfurl(normalizedUrl: string, messageId?: string): void {
     if (shutdownController.signal.aborted) {
@@ -453,7 +455,7 @@ export class LinkPreviewService {
   }
 
   /**
-   * Evict oldest cached `link_previews` rows exceeding `link_preview_cache_max_rows`.
+   * Evict least-recently-accessed `link_previews` rows beyond `link_preview_cache_max_rows`.
    *
    * @returns Number of evicted preview rows
    */
