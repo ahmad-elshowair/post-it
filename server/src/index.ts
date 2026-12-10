@@ -114,7 +114,7 @@ scheduledTokenCleanup();
 scheduledLinkPreviewEviction();
 
 const server = app.listen(port, () => {
-  console.log(`Server is running on http://localhost:${port}`);
+  console.log(`Server is running on ${config.base_url}:${port}`);
 });
 
 // ───── GRACEFUL SHUTDOWN ──────────────────────────────

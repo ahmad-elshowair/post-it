@@ -5,6 +5,7 @@ dotenv.config();
 export default {
   // ───── SERVER CONFIGURATION ──────────────────────────────
   port: Number(process.env.PORT),
+  base_url: String(process.env.BASE_URL),
   client_url_dev: String(process.env.CLIENT_URL_DEV),
   client_url_prod: String(process.env.CLIENT_URL_PROD),
   node_env: String(process.env.NODE_ENV),
