@@ -360,7 +360,7 @@ class PostModel {
             COALESCE((SELECT json_agg(t.name) FROM post_tags pt JOIN tags t ON t.tag_id = pt.tag_id WHERE pt.post_id = p.post_id), '[]'::json) AS tags
           FROM posts p
           JOIN users u ON u.user_id = p.user_id
-          WHERE p.user_id = $1 AND ($3 IS NULL OR ${postCmp})
+          WHERE p.user_id = $1 AND ($3::timestamptz IS NULL OR ${postCmp})
           ORDER BY p.updated_at ${order}, p.post_id ${order}
           LIMIT $5
         )
@@ -469,7 +469,7 @@ class PostModel {
           WHERE
             (p.user_id = $1
               OR p.user_id IN (SELECT user_id_followed FROM follows WHERE user_id_following = $1))
-            AND ($2 IS NULL OR ${postCmp})
+            AND ($2::timestamptz IS NULL OR ${postCmp})
           ORDER BY p.updated_at ${order}, p.post_id ${order}
           LIMIT $4
         )
