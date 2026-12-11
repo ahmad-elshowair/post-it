@@ -6,17 +6,18 @@ import passwords from './passwords.js';
  * This prevents mass-assignment attacks where a malicious user
  * could inject fields like `is_online`, `number_of_followers`, etc.
  */
-const ALLOWED_UPDATE_FIELDS: Set<string> = new Set([
+export const ALLOWED_UPDATE_FIELDS: Set<string> = new Set([
   'first_name',
   'last_name',
   'user_name',
+  'email',
   'password',
   'picture',
   'cover',
   'bio',
   'marital_status',
   'city',
-  'hometown',
+  'home_town',
 ]);
 
 export const buildUpdateQuery = (
