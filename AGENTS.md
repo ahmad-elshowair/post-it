@@ -70,13 +70,25 @@ tests/
 - **No `@route` tag**: Client functions aren't HTTP endpoints
 - **No `@returns` with status codes**: That's server-side
 - **Document instead**: what triggers the function, what state it touches (stores, localStorage, cookies), and what errors it can throw
-- **For hooks**: document the return shape and any non-obvious behavior (debounce strategy, retry logic, timeout handling)
+- **For hooks**: document only non-obvious behavior (debounce strategy, retry logic, timeout handling); the return type carries the shape
 - **For services**: document the flow — especially auth operations that involve token sync, CSRF handling, and error recovery
 - **For API layer**: document interceptor behavior and retry strategies
 
 **Apply to**: `api/` (axiosInstance, interceptors, ApiError), `hooks/` (useSecureApi, useDebouncedLike, useAuthVerification), `services/` (authService, auth, storage)
 
 **Skip**: components (props types suffice), pages (composition layer), stores (Zustand interface is the documentation), hooks that are pure store selectors (useAuthState, useAuthActions, usePost), configs, types
+
+### Comment Rules
+
+A comment says what the code cannot. It never repeats what a name, a type or a signature already says (constitution, Quality Standards → Code Comments).
+
+- **Remove**: a comment that only repeats the name of a variable, a constant, a type or one of its fields; a `@param`/`@returns`/`@throws` that repeats the signature; a comment that narrates the next statement
+- **Keep**: why the code is written this way; a contract (units, formats, status codes, what is thrown, side effects, what is never printed or stored); the defect a fix guards against; the source of code taken from elsewhere
+- **Keep on deliberate choices**: the comment on code that looks wrong, redundant or simplifiable but is correct — it says why the code is correct
+- **Fix the code instead**: when a name or a structure needs a comment to be understood, rename or restructure it
+- **Doc comment or line comment**: `/** */` is for what other modules call (a function, a method, a middleware); `//` is for what happens inside a function and for what a module keeps to itself
+- **Requirement tags**: `FR-0xx` only on a comment that states the rule the code implements, never as decoration on a section label
+- **Before proposing a commit**: read every new file for comments that break these rules
 
 ### General Rules
 
