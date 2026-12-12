@@ -54,7 +54,7 @@ Everything rests on facts checked on 2026-12-12 by reading the installed code or
 | **IX. Outbound Request Safety** | SSRF guard, async unfurl | ✅ Pass | ✅ Pass | The suite makes no real outbound request: the link-preview service is replaced by a double, and `isBlockedIp` is tested with literal addresses only (FR-015) |
 | **Quality Standards, Testing Requirements** | `pnpm test` exits 0; fail closed; no skipped test | ❌ **Not met today**: `server/package.json` has no `test` script | ✅ Pass by design | The script exists and runs at least one test; zero tests, a skipped, todo or focused test, or a broken setup exit non-zero (FR-002, FR-039). A test file that no project collects cannot exist (V19). Proven by quickstart 4.2, 4.6 and section 12 |
 | **Quality Standards, Sectional Comments** | `// ───── LABEL ─────` | ✅ Pass | ✅ Pass | Applies to test files with logical blocks (FR-039), checked by review at each gate |
-| **Development Workflow** | Speckit first; Conventional Commits | ✅ Pass | ✅ Pass | This plan; one commit per phase |
+| **Development Workflow** | Speckit first; Conventional Commits | ✅ Pass | ✅ Pass | This plan; one commit per phase, two in Phase A1 and three in Phase F |
 
 **Gate Result**: no constitution violation is introduced. Two exceptions to the letter of a principle are deliberate, come from `spec.md`, and are justified under Complexity Tracking (limiters off under `NODE_ENV=test`; a reverted manual DDL in one verification step). The testing clause itself is what this feature delivers: it is not met before and passes by design after.
 
@@ -197,7 +197,7 @@ Every phase ends with the same gate, run from `server/`:
 pnpm run typecheck && pnpm run lint && pnpm run prettier:check && pnpm test
 ```
 
-It passes only when all four exit 0 and the checks named for that phase in [quickstart.md](./quickstart.md) give the expected results. A phase is committed before the next one starts, so that the fault checks of quickstart section 11 can be undone with `git restore`.
+It passes only when all four exit 0 and the checks named for that phase in [quickstart.md](./quickstart.md) give the expected results. A phase is committed before the next one starts (one commit per phase, except two in Phase A1 and three in Phase F, the two largest, at the boundaries `tasks.md` names), so that the fault checks of quickstart section 11 can be undone with `git restore`.
 
 Tests come first where there is something to build: each seam in Phase A1, its runner configuration and the validator in Phase C are written as a failing test before the code that turns it green. Elsewhere the production code exists, and each area's gate includes a fault that turns its tests red, so no test passes without having been able to fail.
 

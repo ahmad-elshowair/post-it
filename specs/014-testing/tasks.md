@@ -7,7 +7,7 @@
 
 **Tests**: This spec is the test suite, so almost every task creates a test or the support code a test needs. The template's "tests first, then implementation" order applies where there is production code to build: each seam of Phase A1, the runner configuration (T015) and the validator of Phase C is written as a failing test before the code that turns it green (`plan.md`, "Verification-Gated Execution Phases"). Everywhere else the production code exists, and each area's gate includes a fault that turns its tests red, so no test passes without having been able to fail. Tests are mandatory here (constitution, Quality Standards, Testing Requirements), and the list ends with the gate `pnpm test` in `server/`.
 
-**Organization**: Eight phases in the order of `plan.md` — A1, A2, B, C, D, E, F, G. They replace the three phases (A, B, C) of the seed checklist, because FR-045 requires the coverage areas to be delivered in risk order: no area is started before every higher-risk area is complete. A1 is the template's Setup phase, A2 its Foundational phase, B to F are five independently testable increments, and G is the Polish phase. Because the phases follow risk areas and not user stories, every task carries the story of `spec.md` it serves (US1 to US7) and the requirement it verifies.
+**Organization**: Eight phases in the order of `plan.md` — A1, A2, B, C, D, E, F, G. They replace the three phases (A, B, C) of the seed checklist, because FR-045 requires the coverage areas to be delivered in risk order: no area is started before every higher-risk area is complete. A1 is the template's Setup phase, A2 its Foundational phase, B to F are five independently testable increments, and G is the Polish phase. Because the phases follow risk areas and not user stories, every task carries the story of `spec.md` it serves (US1 to US7) and the requirement it verifies. Each phase is one commit and one implementation session, except the two largest: Phase A1 is two (T001 to T016, then T017 to T022) and Phase F is three (T058 to T061, T062 to T070, then T071 to T073); the "Commits" line under a phase gives its cuts.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -58,7 +58,7 @@
 pnpm run typecheck && pnpm run lint && pnpm run prettier:check && pnpm test
 ```
 
-The four commands run from `server/`. A phase passes only when all four exit 0 and the quickstart checks named for it give the expected results (`contracts/commands-and-exit-codes.md`, section 3). Phases A1 to F end in a fault check of `quickstart.md` section 11, which runs **after the phase is committed**, because its revert is `git restore <file>`. No command checks the sectional-comment convention of `AGENTS.md`, so the review before each commit reads every new test file for it (FR-039).
+The four commands run from `server/`. A phase passes only when all four exit 0 and the quickstart checks named for it give the expected results (`contracts/commands-and-exit-codes.md`, section 3). Phases A1 to F end in a fault check of `quickstart.md` section 11, which runs **after the last commit of the phase**, because its revert is `git restore <file>`. No command checks the sectional-comment convention of `AGENTS.md`, so the review before each commit reads every new test file for it (FR-039).
 
 ---
 
@@ -69,6 +69,8 @@ The four commands run from `server/`. A phase passes only when all four exit 0 a
 **Goal**: Stories US1 and US2 hold on their own: one command, one trustworthy exit code, and four independent parts that keep the development database out of reach.
 
 **Independent Test**: The gate exits 0 with `src/test/suite.test.ts` as the only test file. Quickstart 4.3 to 4.6, 4.8 and 12.6 give their expected results, and the development database's transaction count (quickstart section 3) is unchanged after every `[snapshot]` scenario.
+
+**Commits (two)**: T001 to T016 are one commit, proposed once `pnpm test` exits 0 with the project's configuration (T016); it adds the runner and its support, and nothing in it changes how the server behaves. T017 to T022 are the second: the four production seams, Gate A1 (T021) and the fault check (T022). Each part is one implementation session.
 
 ### Dependencies and scripts
 
@@ -102,7 +104,7 @@ The four commands run from `server/`. A phase passes only when all four exit 0 a
 ### Verification
 
 - [ ] T021 [US1] Gate A1: take the development database's transaction count (quickstart section 3), run the gate, and confirm that it exits 0 with `src/test/suite.test.ts` as the only test file. Then run quickstart 4.3 (every refusal, including the two on the scratch database), 4.4 (the shell cannot change the verdict), 4.5 (the suite passes without `server/.env`), 4.6 (all eight fail-closed cases, then delete `src/services/zz-temporary.test.ts`) and 12.6 (`pnpm run migrate:test` refuses each misuse); after every `[snapshot]` scenario the count is unchanged. Finish with 4.8 by hand: `pnpm dev` starts, `GET /` answers `Hello World!`, the log shows `Server is running on <BASE_URL>:<PORT>`, and Ctrl+C ends the process (FR-002, FR-005, FR-006 to FR-011, FR-026, FR-029, FR-039)
-- [ ] T022 [US2] Fault check, after the Phase A1 commit: apply fault 5 of quickstart section 11 (delete the guard call in `src/database/pool.ts`), run `pnpm test`, and expect non-zero with `src/test/suite.test.ts` in the failure list; revert with `git restore src/database/pool.ts`, run again, and expect 0 (FR-011, SC-008)
+- [ ] T022 [US2] Fault check, after the second Phase A1 commit: apply fault 5 of quickstart section 11 (delete the guard call in `src/database/pool.ts`), run `pnpm test`, and expect non-zero with `src/test/suite.test.ts` in the failure list; revert with `git restore src/database/pool.ts`, run again, and expect 0 (FR-011, SC-008)
 
 **Checkpoint**: `pnpm test` exists, runs one pass, and fails closed. The development database is out of reach of the suite and of `pnpm run migrate:test`, by four independent parts. No coverage area has been started.
 
@@ -226,6 +228,8 @@ All three files are new and depend only on Phase A2.
 **Goal**: `MessageModel` is covered in eight model files, the message endpoints in one API file, and the three remaining utilities and the composite cursor in unit tests.
 
 **Independent Test**: The gate exits 0. Quickstart section 9 holds, including the run with the network off, and the digest of `server/storage` is unchanged.
+
+**Commits (three)**: T058 to T061 (the codec move and the unit tests), T062 to T070 (the model tests) and T071 to T073 (the API test, the last unit test and Gate F) are one commit each. Each part is one implementation session.
 
 ### The codec move and the unit tests
 
@@ -362,7 +366,7 @@ Task T073: "Gate F"
 
 ### MVP First (Phase A1 and Phase A2)
 
-1. Complete Phase A1 (T001 to T022): the single command exists, its verdict fails closed, and the development database is out of reach.
+1. Complete Phase A1 (T001 to T022, in two commits: after T016 and after T021): the single command exists, its verdict fails closed, and the development database is out of reach.
 2. Complete Phase A2 (T023 to T032): the first model test and the first API test run against the real database.
 3. **STOP and VALIDATE**: the gate exits 0, quickstart 4.1 to 4.8 hold, and the constitution's testing gate is met for the first time. Nothing of the coverage backfill exists yet, and that is the intended state of the smallest deliverable.
 
@@ -370,14 +374,14 @@ Task T073: "Gate F"
 
 4. Add Phase B → test independently → one risk area covered and committed.
 5. Add Phase C → test independently → committed. The one behavior change of the spec ships here.
-6. Add Phase D, then E, then F, each tested alone and committed alone.
+6. Add Phase D, then E, then F, each tested alone and committed alone (Phase F in three commits: after T061, after T070 and after T073).
 7. Finish with Phase G: the baseline is enforced and the guide exists.
 
-Each phase is one implementation session with a fresh context, and one commit. A phase is committed before the next one starts, so that the fault checks of `quickstart.md` section 11 can be undone with `git restore`.
+Each phase is one implementation session with a fresh context, and one commit, except the two largest: Phase A1 is two sessions and two commits (T001 to T016, then T017 to T022) and Phase F is three (T058 to T061, T062 to T070, then T071 to T073). A phase is committed before the next one starts, so that the fault checks of `quickstart.md` section 11 can be undone with `git restore`.
 
 ### Parallel Team Strategy
 
-With several developers, a phase's [P] tasks can be split between them (the "Order inside the other phases" list above says which). The phases themselves stay sequential, and each ends with one gate and one commit.
+With several developers, a phase's [P] tasks can be split between them (the "Order inside the other phases" list above says which). The phases themselves stay sequential, and each ends with one gate and one commit (Phase A1 and Phase F have more: see "Incremental Delivery").
 
 ---
 
@@ -461,7 +465,7 @@ Task identifiers are those of this file. "Gate" names the quickstart section tha
 
 - [P] tasks = different files, no dependency on an incomplete task.
 - [Story] maps a task to the user story of `spec.md` it serves: US1 one command and one verdict, US2 isolation from the development database, US3 model tests on the real database, US4 API tests through the full request cycle, US5 unit tests for pure logic, US6 fast and deterministic, US7 a regression net that tightens.
-- Each phase is gated on its own and committed on its own. After the gate is green: mark the phase's tasks `[X]` in this file, propose one Conventional Commit message that names the task range and 014, and wait for approval before committing. The fault check of a phase runs after its commit, so its `[X]` lands in the commit of the next phase.
+- Each phase is gated on its own and committed on its own, in the commits of "Incremental Delivery": one per phase, two in Phase A1 and three in Phase F. A commit is proposed when its checks are green, the four commands always and the gate where the part ends in one: mark the tasks of that commit `[X]` in this file, propose one Conventional Commit message that names the task range and 014, and wait for approval before committing. The fault check of a phase runs after its last commit, so its `[X]` lands in the commit of the next phase.
 - The three commands that change the machine and not the repository deserve a word before they run: `createdb post_it_test` (a new empty database), the fault of T039 (a trigger disabled and enabled again on `post_it_test`), and the PostgreSQL stop of quickstart 4.3.
 - Never, to make the gate pass: skip, mark todo or focus a test; lower a threshold; take a file out of a measured set; delete or weaken a test; mock `pg` in a model test. A shortfall is met with more tests (FR-038). Only the tech lead lowers a number, in a reviewed change to `spec.md` and `coverageSets.ts` together.
 - A test file is never left outside the four projects. `unit` collects every `*.test.ts` under `src/` that the other three do not, and `useTestDatabase()` refuses a file that runs outside `model` or `api`, so a database test is never left without a reset and never runs in parallel.
