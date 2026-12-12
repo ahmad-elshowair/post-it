@@ -28,11 +28,11 @@ A run moves through five states. Each later state is entered only if the previou
 |---|---|---|
 | 1. Start | `vitest.config.ts` assigns `NODE_ENV=test` and `TZ=UTC` | Cannot fail |
 | 2. Global setup | `.env.test` is loaded and checked (FR-007, FR-010); the temporary media folder is created; the preflight runs (FR-009) | Exit non-zero, the message ends with the command that prepares the database, and no test is loaded (FR-009) |
-| 3. Projects, in order | `setup` (group 0), `unit` (1), `model` (2), `api` (3) | A failing test is recorded with its name, file and assertion (FR-005) |
+| 3. Projects, in order | `setup` (group 0), `unit` (1, the catch-all: every `*.test.ts` under `src/` that the other three do not collect), `model` (2), `api` (3) | A failing test is recorded with its name, file and assertion (FR-005). `useTestDatabase()` refuses a file that runs outside `model` or `api`, before it resets anything |
 | 4. Report | Every test is checked: executed, and not skipped, todo or focused | `process.exitCode = 1`, each offending test named (FR-039) |
 | 5. Teardown | Each test file has already ended its pool; the global teardown removes the media folder | The process exits on its own (FR-003) |
 
-The verdict is non-zero when any of these holds: a test failed; the run was interrupted; zero tests executed; a test was skipped, marked todo or focused; the global setup threw. A threshold failure makes only the coverage command non-zero (`pnpm test` does not collect coverage, FR-004).
+The verdict is non-zero when any of these holds: a test failed; the run was interrupted; zero tests executed; a test was skipped, marked todo or focused; the global setup threw. A test file that no project collects cannot exist: `unit` collects every `*.test.ts` under `src/` that the other three projects do not (V19). A threshold failure makes only the coverage command non-zero (`pnpm test` does not collect coverage, FR-004).
 
 ## 3. The rows fixtures write
 
@@ -43,7 +43,7 @@ The verdict is non-zero when any of these holds: a test failed; the run was inte
 | `makeUser`, `createUser`, `createUsers(n)` | `users` | `user_name`, `email`, `password`, `first_name`, `last_name` | `user_name` and `email` are unique and not null; `password` is not null and is one shared bcrypt hash. `created_at` and `updated_at` are `timestamp` |
 | `makePost`, `createPost`, `createPosts(n)` | `posts` | `user_id`, `description`, `updated_at` | `description` is at most 500 characters; `updated_at` is `timestamp` and is the feed's ordering key, so it is always explicit. `number_of_likes`, `number_of_comments`, `number_of_shares` and `number_of_bookmarks` start at 0 |
 | `makeComment`, `createComment` | `comments` | `post_id`, `user_id`, `content`, `created_at` | `content` is not null; `created_at` is `timestamptz` |
-| `makeShare`, `createShare` | `shares` | `user_id`, `original_post_id`, `commentary`, `created_at` | One row per user and post; a user cannot share their own post (`trg_check_self_share`, SQLSTATE `23514`); `created_at` is `timestamptz`. Shares are normally created through `share_model.share`, because the counter triggers must fire |
+| `makeShare`, `createShare` | `shares` | `user_id`, `original_post_id`, `commentary`, `created_at` | One row per user and post; a user cannot share their own post (`trg_check_self_share`, SQLSTATE `23514`); `created_at` is `timestamptz`. Both counter triggers fire for any writer, a fixture's included (`20260622095316-shares-up.sql:56-59`, `:72-75`) |
 | `makeFollow`, `createFollow` | `follows` | `user_id_following`, `user_id_followed`, `created_on` | Unique pair; no self-follow (`chk_no_self_follow`); `created_on` is `timestamp` |
 | `makeMessage`, `createMessage` | `messages` | `sender_id`, `recipient_id`, `content`, `created_at` | `conversation_key` is filled with `buildConversationKey(sender, recipient)`; `content` is 1 to 2000 characters; `sender_id` must differ from `recipient_id` (`chk_messages_no_self`); `created_at` is `timestamptz` |
 | `makeConversationState`, `createConversationState` | `conversation_user_state` | `user_id`, `conversation_key`, `other_user_id`, `inbox_status`, `unread_count`, `last_visible_message_id`, `last_visible_message_at` | Key is user and conversation; `inbox_status` is `inbox` or `request`; `unread_count` is 0 or more |
@@ -56,7 +56,7 @@ Rules every factory follows (FR-017, FR-035):
 - **Explicit time.** `at(minutes)` returns an instant on the base `2026-01-01T00:00:00.000Z`. A time field accepts a `Date` or a string, and a string passes through unmodified, which is how microseconds are written.
 - **Feed timestamps.** Two feed items carry instants that are exactly equal or at least one millisecond apart (O5, FR-021).
 - **List timestamps.** Who-shared, likes and bookmark lists carry distinct instants (O2).
-- **No counter drift.** Where a test asserts a counter, the rows behind it are created by the model that maintains that counter.
+- **No counter drift.** Only `shares` has counter triggers, and they fire for any writer. The like, bookmark and comment counters are kept by application code, so where a test asserts one of those, the rows behind it are created by the model that maintains it.
 
 ## 4. Reference data the reset preserves
 
@@ -88,7 +88,7 @@ The counts are an independent source of truth: they are counted from the migrati
 | claimed | a second request arrives while the claim is held | unchanged; the request gets `409` |
 | any | the store is unavailable | unchanged; the middleware calls `next()` and nothing is cached |
 
-`reset()` empties the map and restores availability; it runs before every test. `setAvailable(false)` makes `isRedisConnected` drop and every command reject, so one switch covers both places the middleware fails open (`idempotency.ts:53-62` and `:137-146`). `holdKey(...)` writes a `PENDING` value, which is how the 409 case is produced without timing.
+`reset()` empties the map and restores both switches; it runs before every test. The switches are separate because the middleware fails open in two places and checks its flag before its `try`: `setConnected(false)` only drops `isRedisConnected` (the branch at `idempotency.ts:53-62`), and `setAvailable(false)` only makes every command reject (the catch at `:137-146`). One switch doing both could never reach the second place. `holdKey(...)` writes a `PENDING` value, which is how the 409 case is produced without timing.
 
 ## 6. The two cursor shapes
 
@@ -123,14 +123,16 @@ The test guide lists these with placeholders only. `DM_STORAGE_DIR` is deliberat
 
 Neither environment defines a `url`. `src/test/migrateTestDatabase.ts` refuses to run while `DATABASE_URL` is set, because db-migrate applies that variable over every environment of this file (`node_modules/db-migrate/lib/config.js:136-141`); it otherwise belongs to no environment.
 
-**Vitest projects** (`server/vitest.config.ts`).
+**Vitest projects** (`server/vitest.config.ts`, whose `test` object is exported from `src/test/runnerConfig.ts`).
 
 | Project | Files | Files in parallel | `sequence.groupOrder` | Coverage |
 |---|---|---|---|---|
 | `setup` | `src/test/suite.test.ts` | one file | 0 | none |
-| `unit` | `src/utilities/**/*.test.ts` | yes | 1 | utilities measured set |
+| `unit` | every `src/**/*.test.ts` that the other three do not collect | yes | 1 | utilities measured set |
 | `model` | `src/models/**/*.test.ts` | no | 2 | models measured set |
 | `api` | `src/**/*.api.test.ts` | no | 3 | controllers measured set |
+
+The three patterns are written once. `model` and `api` use theirs as `include`; `unit` has `include: ['src/**/*.test.ts']` and `exclude: [...configDefaults.exclude, <the three patterns>]`, so every `*.test.ts` under `src/` belongs to exactly one project.
 
 **Measured sets** (`src/test/coverageSets.ts`, FR-037).
 
@@ -149,3 +151,4 @@ Neither environment defines a `url`. `src/test/migrateTestDatabase.ts` refuses t
 5. The suite opens no connection to Redis and makes no outbound request (FR-015, FR-033).
 6. Nothing a test writes lands outside the test database and the per-run temporary folder (FR-014).
 7. A run ends with no open pool, listener, server socket, timer or file handle (FR-003).
+8. Every test file under `src/` belongs to exactly one project, and a file that uses the database runs in `model` or `api`; in any other project the run fails before that file resets anything (FR-016).

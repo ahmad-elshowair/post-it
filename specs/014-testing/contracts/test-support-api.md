@@ -72,7 +72,7 @@ export function withDatabaseTimeZone<T>(zone: string, fn: () => Promise<T>): Pro
 
 | Function | Promise |
 |---|---|
-| `useTestDatabase()` | Called once at the top of a model or API test file. Registers `beforeEach` → `resetDatabase()` and `afterAll` → `pool.end()`, and attaches the listener that sets `TimeZone` to `UTC` on every connection the pool opens. It is the only way a test file acquires a database |
+| `useTestDatabase()` | Called once at the top of a model or API test file. Its `beforeEach` first refuses a file that runs in any project other than `model` or `api`: it reads `context.task.file.projectName` and throws, naming the file, before it resets anything. It then registers `beforeEach` → `resetDatabase()` and `afterAll` → `pool.end()`, and attaches the listener that sets `TimeZone` to `UTC` on every connection the pool opens. It is the only way a test file acquires a database |
 | `resetDatabase(target)` | Asserts the suffix on `target.options.database`, whatever the environment says, before issuing any query (FR-012). Then truncates every base table of the public schema except `roles`, `permissions`, `role_permissions` and `migrations`, with `RESTART IDENTITY CASCADE`. Refuses an empty table list |
 | `queryOne`, `queryRows` | Typed wrappers over `pool.query` for reading state a test asserts on |
 | `withDatabaseTimeZone(zone, fn)` | Only the pin test of FR-043a calls it. Every connection the pool opens while `fn` runs uses `zone`; connections that already exist are held aside; afterwards the zone is `UTC` again and every connection opened with `zone` is destroyed |
@@ -113,7 +113,7 @@ export function mintAccessToken(userId: string): string;
 
 **Promise.** A `make` function returns a plain row and writes nothing; every field can be overridden. A `create` function inserts and returns the stored row. User names and e-mail addresses never collide, and e-mail addresses end in `example.com`. A time field accepts a `Date` or a string and a string is passed through unmodified. `mintAccessToken` signs with the application's `generateToken` and the test secret, so the real authentication middleware accepts it. The columns of each row are in [data-model.md](../data-model.md), section 3.
 
-`createShare` writes a row without going through `ShareModel`. A test that asserts `number_of_shares` uses `share_model.share` instead, so the counter triggers fire.
+`createShare` writes a row without going through `ShareModel`. The counter triggers on `shares` fire for it all the same, because each is `AFTER INSERT` or `AFTER DELETE` on the table for every row. No trigger keeps the like or bookmark counter: a test that asserts one of those creates the row through `like_model` or `bookmark_model`.
 
 ## 7. Requests: `src/test/api.ts`
 
@@ -150,6 +150,7 @@ export function mapWithConcurrentLimit<T, R>(
 // src/test/fakes/redis.ts
 export const redisFake: {
   reset(): void;
+  setConnected(connected: boolean): void;
   setAvailable(available: boolean): void;
   holdKey(key: string): void;
   entries(): readonly string[];
@@ -159,7 +160,9 @@ export { isRedisConnected };   // a live binding, as in src/database/redis.ts
 export default fakeClient;
 ```
 
-**Promise.** The module has the same two exports as `src/database/redis.ts`, and the setup file registers it as the replacement for that module in every test context. `fakeClient.set(key, value, 'EX', seconds, 'NX')` returns `'OK'` for the first claimant and `null` when the key exists and has not expired; `get` returns the value or `null`; `setex` stores with an expiry. Any other command throws, naming itself. `setAvailable(false)` makes `isRedisConnected` drop to `false` and every command reject; `setAvailable(true)` restores both. `reset()` empties the store and restores availability. The setup file calls `reset()` before every test.
+**Promise.** The module has the same two exports as `src/database/redis.ts`, and the setup file registers it as the replacement for that module in every test context. `fakeClient.set(key, value, 'EX', seconds, 'NX')` returns `'OK'` for the first claimant and `null` when the key exists and has not expired; `get` returns the value or `null`; `setex` stores with an expiry; `del` removes a key. Any other command throws, naming itself. Two switches are independent: `setConnected(false)` only makes `isRedisConnected` drop to `false`, and `setAvailable(false)` only makes every command reject. They are separate because the middleware checks the flag before its `try` (`src/middlewares/idempotency.ts:53`, `:67`), so its catch at `:137` is reached only by a rejecting command. `reset()` empties the store and restores both. The setup file calls `reset()` before every test.
+
+The replaced module has three importers: `middlewares/idempotency.ts`, `middlewares/rateLimiter.ts` (off in test mode) and `services/permissionCache.ts`, which issues `get`, `setex`, `del` and `scanStream`. `del` is implemented and `scanStream` throws by name, so the first test that reaches that service finds out. The factory in the setup file returns the fake module's own exports, never a copy of its client, and `suite.test.ts` asserts that importing the module yields the fake client object itself.
 
 ```ts
 // src/test/fakes/linkPreview.ts
@@ -172,7 +175,7 @@ export const linkPreviewFake: {
 
 **Promise.** `findCachedPreview` resolves `null` and `enqueueUnfurl` resolves without doing anything; both record their calls, which is how a test proves that a message with a URL handed the URL to the background job and made no outbound request (FR-015).
 
-## 10. Runner pieces: `src/test/failClosedReporter.ts` and `src/test/coverageSets.ts`
+## 10. Runner pieces: `src/test/failClosedReporter.ts`, `src/test/coverageSets.ts` and `src/test/runnerConfig.ts`
 
 ```ts
 // src/test/failClosedReporter.ts
@@ -185,14 +188,20 @@ export type TMeasuredSet = { layer: TCoverageLayer; files: readonly string[]; th
 export const MEASURED_SETS: readonly TMeasuredSet[];
 export const COVERAGE_THRESHOLDS: CoverageThresholds;
 export function findMissingMeasuredFiles(root: string): string[];
+
+// src/test/runnerConfig.ts
+export const SUITE_TEST_FILE: 'src/test/suite.test.ts';
+export const MODEL_TEST_GLOB: 'src/models/**/*.test.ts';
+export const API_TEST_GLOB: 'src/**/*.api.test.ts';
+export default testConfig;   // the `test` object of vitest.config.ts: four projects, setup files, reporter, coverage
 ```
 
-**Promise.** `findUnexecutedTests` returns one line per test that was skipped, marked todo or focused, that skipped itself while running, or that never reached `passed` or `failed`, and one line per module that did not finish. `failClosedReporter` prints those lines and sets `process.exitCode = 1` when there are any. `MEASURED_SETS` is the single list of files each threshold applies to (FR-037); `COVERAGE_THRESHOLDS` is derived from it for the runner; `findMissingMeasuredFiles` returns the files of the measured sets that are not on disk (FR-038).
+**Promise.** `findUnexecutedTests` returns one line per test that was skipped, marked todo or focused, that skipped itself while running, or that never reached `passed` or `failed`, and one line per module that did not finish. `failClosedReporter` prints those lines and sets `process.exitCode = 1` when there are any. `MEASURED_SETS` is the single list of files each threshold applies to (FR-037); `COVERAGE_THRESHOLDS` is derived from it for the runner; `findMissingMeasuredFiles` returns the files of the measured sets that are not on disk (FR-038). `runnerConfig.ts` exports the `test` object of `vitest.config.ts` and the three patterns once. `model` and `api` use theirs as `include`; `unit` has `include: ['src/**/*.test.ts']` and `exclude: [...configDefaults.exclude, <the three patterns>]`, so every `*.test.ts` under `src/` belongs to exactly one project.
 
 ## 11. Scripts: `src/test/globalSetup.ts`, `src/test/setup.ts` and `src/test/migrateTestDatabase.ts`
 
 | Module | Shape | Promise |
 |---|---|---|
 | `globalSetup.ts` | default export, Vitest's global setup signature | Runs once per run in the main process: `loadTestEnvironment()`, `checkTestDatabase()`, create the per-run media folder with `fs.mkdtemp(path.join(os.tmpdir(), 'post-it-test-'))`, set `DM_STORAGE_DIR` to it, `provide('mediaDir', folder)`. Returns the teardown that removes the folder. On a `PreflightError` it prints the problem block and rethrows, so no test is loaded |
-| `setup.ts` | side effects only | Runs before every test file in a worker: `loadTestEnvironment()`; re-assign `TZ=UTC` and `DM_STORAGE_DIR`; register the two module fakes with `vi.mock`; `beforeEach` → `redisFake.reset()` and reset the link-preview fake |
+| `setup.ts` | side effects only | Runs before every test file in a worker: `loadTestEnvironment()`; re-assign `TZ=UTC` and `DM_STORAGE_DIR`; register the two module fakes with `vi.mock`, the Redis factory returning the fake module's own exports and never a copy of its client; `beforeEach` → `redisFake.reset()` and reset the link-preview fake |
 | `migrateTestDatabase.ts` | run with `tsx` | `loadTestEnvironment()`, then one refusal before anything starts: `DATABASE_URL` must have no value in the script's environment and no entry in `server/.env`, because db-migrate gives it priority over every environment of `database.json`. Then start `db-migrate up -e test` with an environment built from the loaded variables and without `DATABASE_URL`, then `checkTestDatabase()`. Exit code 0 only when the database is ready |

@@ -14,7 +14,7 @@ All commands run from `server/`, because the repository has no root workspace. T
 | `pnpm run typecheck` | `tsc --noEmit -p tsconfig.json` | Type-checks `src/`, tests included, under the strict configuration |
 | `pnpm run migrate:test` | `tsx src/test/migrateTestDatabase.ts` | Prepares `post_it_test`. The only command that migrates the test database |
 
-`pnpm test -- <filter>` and `pnpm run test:watch` are for development. A filtered run is not the gate.
+`pnpm test -- <filter>` and `pnpm run test:watch` are for development. A filtered run is not the gate. The `lint`, `prettier` and `prettier:check` scripts are unchanged except that their patterns, and the `files` pattern of `eslint.config.js`, also cover `vitest.config.ts`.
 
 ## 2. Exit codes
 
@@ -27,6 +27,7 @@ All commands run from `server/`, because the repository has no root workspace. T
 | The run could not start (section 4) | non-zero; the message names the cause and the fix | non-zero | | non-zero |
 | A measured file is below its baseline | not applicable: `pnpm test` collects no coverage | non-zero; one line per missed measure | | |
 | A measured file is missing from disk | non-zero: the suite setup tests fail and name the file | non-zero | | |
+| A test file breaks a layout rule: a `.spec.ts` suffix, a database test outside the two sequential projects, or a layer with no test file left | non-zero: the suite setup tests name the file or the layer | non-zero | | |
 | The compiler reports an error | | | non-zero | |
 | `db-migrate` failed, or the preflight failed afterwards | | | | non-zero |
 

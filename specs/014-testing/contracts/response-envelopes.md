@@ -6,7 +6,7 @@ The API tests assert two things on every response: the HTTP status and the shape
 
 ## 1. Rules the assertions follow
 
-- **Required fields only.** A test asserts the fields its outcome must contain. It never asserts that a field is absent, because error bodies differ by producer today (O3), and asserting an absence would break when they are unified.
+- **Required fields, each with its type.** The shape of a body is the fields its outcome must contain, and a test asserts each of them with its type: `success` is `true`, `data` is an object or an array, an id is a string. It never asserts that a field is absent, because error bodies differ by producer today (O3), and asserting an absence would break when they are unified. `success` is asserted only where the producer emits it: the authentication middleware's body has none.
 - **The implementation is followed.** Where a documented contract disagrees with the implemented response, tests follow the implementation (O4): the is-shared endpoint returns `isShared`, and the pagination fields are `hasMore`, `nextCursor` and `previousCursor`.
 - **No stack trace.** The error middleware adds `stack` only when `node_env` is `development`. The suite runs with `test`, so no asserted body carries one.
 - **No database detail.** No body of an error carries a constraint, table, column or SQL text (US4 scenario 9).
@@ -99,8 +99,9 @@ Routes and their middlewares are in `src/routes/apis/message.routes.ts:51-166`; 
 | Replay with the same key | the same status | the identical body; no second resource |
 | Key that is not a UUID v4, or longer than 128 characters | 400 | `{ success: false, status: 400, message }`, the message names the UUID v4 rule |
 | A claim on the key is already held | 409 | `{ success: false, status: 409, message }` |
-| Key sent on `GET` or `DELETE` | the endpoint's own | the endpoint's own body; the key has no effect |
-| Store unavailable | the endpoint's own | the request is processed and nothing is cached |
+| Key sent on `GET` or `DELETE`, with the middleware mounted on a small application built inside the test because no such route mounts it | the handler's own | the handler ran and the store stayed empty |
+| Store flag down (`setConnected(false)`) | the endpoint's own | the request is processed exactly once and nothing is cached |
+| Store rejecting while the flag is up (`setAvailable(false)`) | the endpoint's own | the request is processed exactly once and nothing is cached |
 
 ## 7. The error middleware's own classification
 

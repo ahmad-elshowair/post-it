@@ -107,6 +107,14 @@ All four exit 0. The run ends with a `Test Files` line and a `Tests` line that c
 | the limiter is a pass-through in test mode | FR-029 |
 | every file of the measured sets exists on disk | FR-038 |
 | the reporter finds a skipped, a todo, a focused and an unfinished test in hand-built modules | FR-039 |
+| the five `pg_*` values of `config.ts` equal the five `TEST_PG_*` values under `NODE_ENV=test` | FR-007 |
+| the suite file runs in the `setup` project, before every other file | FR-011 |
+| no file under `src/` ends in `.spec.ts` | FR-001, FR-002 |
+| the module `src/database/redis.ts` resolves to the fake object itself | FR-033 |
+| every model and API test file calls `useTestDatabase()`, and no other test file imports the pool | FR-016 |
+| each layer holds at least one test file on disk (true from Gate B on) | FR-001 |
+
+The last five rows are guards on the layout itself. A test file that no project collects would never run, and nothing in the output would say so, so `unit` collects every `*.test.ts` under `src/` that the other three projects do not. These cases prove what the catch-all alone cannot: the project order, the file suffix, the fake, the database helper, and that no layer has lost all of its files.
 
 `src/models/reset.test.ts` then proves the reset on the real database: after it, every application table other than `roles`, `permissions` and `role_permissions` is empty, those three hold 5, 11 and 28 rows, and a row written before the reset is gone (FR-012, FR-013).
 
@@ -114,11 +122,13 @@ All four exit 0. The run ends with a `Test Files` line and a `Tests` line that c
 
 ### 4.3 The run refuses before any test **[snapshot]**
 
+Never use the development database's own name in this table. Every row below tests a guard, and a wrong guard would then reach the real database. `post_it_decoy` is a name that does not exist: the refusal depends only on the missing `_test` suffix, and if every guard failed, the run could only fail to connect.
+
 Make one change at a time to `.env.test`, run `pnpm test`, then restore the file. Keep a copy first: `cp .env.test .env.test.bak`, and restore with `mv .env.test.bak .env.test`.
 
 | Change | Expected |
 |---|---|
-| `TEST_PG_DATABASE=post_it` | Non-zero. Ends with `Set TEST_PG_DATABASE in server/.env.test to a database whose name ends in "_test".` |
+| `TEST_PG_DATABASE=post_it_decoy` | Non-zero. Ends with `Set TEST_PG_DATABASE in server/.env.test to a database whose name ends in "_test".` |
 | `TEST_PG_DATABASE=post_it_absent_test` | Non-zero. Ends with `fix: createdb post_it_test && pnpm run migrate:test` |
 | Delete the `JWT_ACCESS_SECRET` line | Non-zero. Ends with `Add the missing variables to server/.env.test: JWT_ACCESS_SECRET. The list is in server/TESTING.md.` |
 | `mv .env.test .env.test.aside` | Non-zero. Ends with `Create it with the variables listed in server/TESTING.md. It is not committed.` Restore with `mv .env.test.aside .env.test` |
@@ -151,7 +161,7 @@ The last message is fixed text, so it names `post_it_test` even while the run lo
 NODE_ENV=development pnpm test
 NODE_ENV=production TZ=Asia/Ho_Chi_Minh pnpm test
 TZ=America/New_York pnpm test
-PG_DATABASE=<dev-db> PG_HOST=127.0.0.1 pnpm test
+PG_DATABASE=post_it_decoy PG_HOST=127.0.0.1 pnpm test
 ```
 
 Each exits 0 with the same test counts as 4.1 **[snapshot for the last line]**. The command sets `NODE_ENV=test` itself (FR-007), reads `TEST_PG_*` only, and the three `TZ` values are the two time-zone settings FR-035 asks for and one more.
@@ -175,7 +185,7 @@ mv .env .env.aside; pnpm test; code=$?; mv .env.aside .env; echo "exit=$code"
 
 ### 4.6 Fail closed (FR-002, FR-039)
 
-Create `src/utilities/zz-temporary.test.ts` with one variant at a time:
+Create `src/services/zz-temporary.test.ts` with one variant at a time. No project names that directory: the file is collected by `unit`, the catch-all project, which the first row proves.
 
 ```ts
 import { describe, it, expect } from 'vitest';
@@ -193,8 +203,11 @@ describe('temporary', () => {
 | `it('fails on purpose', () => { expect(1).toBe(2); })` | Non-zero. The output names the file, the test and the assertion, `expected 1 to be 2` |
 | A test that calls `ctx.skip()` while running | Non-zero. The test is named |
 | No temporary file, `pnpm test -- zz-nothing-here` | `No test files found, exiting with code 1` |
+| The file renamed `zz-temporary.spec.ts` | Non-zero. A suite setup test names the file: only `*.test.ts` is collected |
+| The file emptied down to `import pool from '../database/pool.js';` and one passing test | Non-zero. A suite setup test names the file: only a model or API test may import the pool |
+| In `src/test/setup.ts`, the `vi.mock` factory of the Redis module returns a copy of the fake client (`{ ...fakeClient }`) | Non-zero. The suite setup test that compares the Redis module with the fake object fails. Put the factory back |
 
-Then delete the file: `rm src/utilities/zz-temporary.test.ts`. `git status --short` shows nothing for it.
+Then delete the file: `rm src/services/zz-temporary.test.ts`. `git status --short` shows nothing for it.
 
 ### 4.7 Nothing is left behind (FR-003, FR-014)
 
@@ -224,11 +237,11 @@ The log shows `Server is running on <BASE_URL>:<PORT>`. Ctrl+C ends the process.
 | `src/models/share.test.ts` | FR-019: repost, quote, duplicate, self-share `23514`, missing post `23503`, unshare, idempotent unshare, re-share, `isShared`, who-shared pages |
 | `src/models/share.counters.test.ts` | FR-020: 100 concurrent shares end at exactly 100; concurrent unshares end at exactly 0; never negative; a deleted sharer's posts and a deleted original |
 | `src/controllers/shares.api.test.ts` | FR-030, and the 100-request concurrency check of spec 011's T035 |
-| `src/middlewares/idempotency.api.test.ts` | FR-032: replay, invalid key, ignored on `GET` and `DELETE`, `409`, fail-open; and 30 rapid requests with no `429` |
+| `src/middlewares/idempotency.api.test.ts` | FR-032: replay, invalid key, the `GET` and `DELETE` guard on a small application, `409`, fail-open through each of the two switches; and 30 rapid requests with no `429` |
 
 3. Fault 1 of section 11 fails this gate, and the gate passes again once the fault is reverted.
 
-The tasks spec 011 left open are closed here: T013, T014, T016, T017, T018, T020, T021 and T035. Two of them describe a response the server does not give: T014 expects `409` on a self-share and T018 expects `{ is_shared }`. The implementation answers `422` and `{ isShared }`, and the tests follow the implementation (spec.md, O4).
+The tasks spec 011 left open are closed here: T013, T014, T016, T017, T018, T020, T021, T032 and T035. T032 was a curl check of the four endpoints against `specs/011-shares-reposts/contracts/shares-api.md`, and three of its shapes differ from what the server gives: the is-shared endpoint returns `isShared`, not `is_shared`, and the pagination fields are `hasMore`, `nextCursor` and `previousCursor`, not `has_more`, `next_cursor` and `previous_cursor`. Two of the other tasks describe a response the server does not give either: T014 expects `409` on a self-share and T018 expects `{ is_shared }`. The implementation answers `422` and `{ isShared }`, the tests follow the implementation (spec.md, O4), and that contract is a follow-up to correct.
 
 ## 6. Gate C: the unified feed (Area 2 of FR-045)
 
@@ -245,7 +258,7 @@ The tasks spec 011 left open are closed here: T013, T014, T016, T017, T018, T020
 3. Faults 2 and 6 of section 11 fail this gate.
 4. `pnpm test` passes under the three `TZ` values of 4.4 (FR-035).
 
-The tasks spec 011 left open are closed here: T026, T027 and T028.
+The tasks spec 011 left open are closed here: T026, T027, T028 and T033. T033 was a smoke check of the feed: `type` and `is_shared` on every item, and pagination across mixed items. `post.feed.test.ts` asserts them at the model layer and `posts.feed.api.test.ts` at the API layer.
 
 ## 7. Gate D: `ON CONFLICT` idempotency and counters (Area 3 of FR-045)
 
@@ -328,7 +341,7 @@ git log -p -- src/test/coverageSets.ts
 
 | Where | Must contain |
 |---|---|
-| `server/TESTING.md` | Prerequisites; the one-time setup with the exact command; how to run the suite and the coverage check; how to write a test in each layer; the ratchet rule; the features not yet covered (FR-044); the rule that no deployed environment runs with `NODE_ENV=test`; the variables of `.env.test`, placeholders only |
+| `server/TESTING.md` | Prerequisites; the one-time setup with the exact command; how to run the suite and the coverage check; how to write a test in each layer, the catch-all project included; the ratchet rule, and that only the tech lead lowers a number; the features not yet covered (FR-044) and the files tested without a threshold; the rule that no deployed environment runs with `NODE_ENV=test`; the variables of `.env.test`, placeholders only |
 | `README.md`, pre-commit checklist | `pnpm test` and `pnpm run test:coverage` |
 | `AGENTS.md`, Commands | `pnpm test`, with the same meaning |
 | `specs/011-shares-reposts/tasks.md`, `specs/012-direct-messages/tasks.md` | One closing note that names the tests which replaced each deferred task |
@@ -342,9 +355,10 @@ Run this after the phase is committed, so that `git restore <file>` undoes a fau
 | 1 | The share counter is no longer raised | `psql -d post_it_test -c "ALTER TABLE shares DISABLE TRIGGER trg_maintain_share_count_on_insert"` | `src/models/share.counters.test.ts`, `src/models/share.test.ts` | `… ENABLE TRIGGER trg_maintain_share_count_on_insert` |
 | 2 | The feed loses its tie-breaker | In `PostModel.feed()` in `src/models/post.ts`, delete the `OR` branch that compares the post id when two timestamps are equal | `src/models/post.feed.test.ts`, on the cases that share a timestamp | `git restore src/models/post.ts` |
 | 3 | Classification stops walking the cause chain | In `src/utilities/pgError.ts`, make the function that walks `cause` return the error it was given | `src/utilities/pgError.test.ts`, `src/middlewares/error.api.test.ts` | `git restore src/utilities/pgError.ts` |
-| 4 | A status mapping changes | In the same file, map `23503` to `404` instead of `400` | `src/utilities/pgError.test.ts`, `src/middlewares/error.api.test.ts`, `src/controllers/shares.api.test.ts` | `git restore src/utilities/pgError.ts` |
+| 4 | A status mapping changes | In the same file, map `23503` to `404` instead of `400` | `src/utilities/pgError.test.ts`, `src/middlewares/error.api.test.ts` | `git restore src/utilities/pgError.ts` |
 | 5 | The pool stops checking the name | In `src/database/pool.ts`, delete the line that calls the guard | `src/test/suite.test.ts` | `git restore src/database/pool.ts` |
 | 6 | The feed stops validating the cursor | In `src/routes/apis/posts.routes.ts`, remove `activityCursorValidator` from the `/feed` route | `src/controllers/posts.feed.api.test.ts` | `git restore src/routes/apis/posts.routes.ts` |
+| 7 | A project pattern stops matching its files | In `src/test/runnerConfig.ts`, change the model pattern from `src/models/**` to `src/model/**` | Every model test file, `src/models/reset.test.ts` first: `uses the database but runs in project "unit"`. The files were collected by the catch-all project instead, and `useTestDatabase()` refused each one | `git restore src/test/runnerConfig.ts` |
 
 A fault that the suite does not catch is a hole in the tests. Write the missing test before going on.
 
@@ -400,8 +414,8 @@ The first is at most 60 seconds end to end, the second at most 5 seconds, on the
 
 | Situation | Expected |
 |---|---|
-| `DATABASE_URL=postgres://127.0.0.1/<dev-db> pnpm run migrate:test` | Non-zero before anything starts: `DATABASE_URL is set … Unset it and run the command again.` |
-| `TEST_PG_DATABASE=post_it` in `.env.test` | Non-zero, same wording as 4.3 |
+| `DATABASE_URL=postgres://127.0.0.1/post_it_decoy pnpm run migrate:test` | Non-zero before anything starts: `DATABASE_URL is set … Unset it and run the command again.` |
+| `TEST_PG_DATABASE=post_it_decoy` in `.env.test` | Non-zero, same wording as 4.3 |
 | `mv .env.test .env.test.aside`, run, restore | Non-zero: the file is missing |
 
 The development count of section 3 is unchanged after each.

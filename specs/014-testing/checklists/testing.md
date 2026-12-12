@@ -73,7 +73,7 @@
 ## Ambiguities & Conflicts
 
 - [x] CHK039 - Is each known hazard given one unambiguous decision (fix or pin) with the resulting requirement stated, no "decided later" wording left, and a clearly named test required for each pinned hazard so the current behavior is recorded and never asserted as correct? [Ambiguity, Spec §FR-043, Key Entities, Clarifications]
-- [x] CHK040 - Are the four observed behaviors (O1–O4) each recorded with their effect on the tests and an explicit decision to defer them, and do the tests follow the implemented responses where the contract document disagrees? [Ambiguity, Consistency, Spec §Observed Behaviors, Assumptions]
+- [x] CHK040 - Are the six observed behaviors (O1–O6) each recorded with their effect on the tests and an explicit decision to defer them, and do the tests follow the implemented responses where the contract document disagrees? [Ambiguity, Consistency, Spec §Observed Behaviors, Assumptions]
 
 ## Notes
 
@@ -86,5 +86,6 @@
   - **CHK002**: FR-001 rejects Jest, `node:test`, Mocha and Playwright, each with its reason.
   - **CHK025**: FR-045 gives the risk order between coverage areas.
 - **Eight more items failed the audit and were fixed the same way:** CHK001 (FR-001 names Playwright's `request` fixture), CHK003 (every test-bearing requirement now names its layer, FR-011's safety tests are a fourth kind, and the commentary normalization case moved from FR-019 to FR-030), CHK007 (the ban on skipped, todo and focused tests is a gate condition in FR-002 and FR-039), CHK016 (FR-033 reconciles the Redis fake with FR-018), CHK019 (the adherence note maps Articles V and VII), CHK020 (SC-002 and SC-004 name a run count), CHK032 (microsecond precision is required of the Direct Message cursor only; the millisecond feed cursor is recorded as O5), CHK039 (the pin test for hazard (a) is the one exception to UTC).
+- **Step 7 remediation (2026-12-12).** CHK040 asked about four behaviors (O1–O4); the spec has recorded six since Step 4b added O5 and O6. The item's wording was corrected and its tick re-checked against the spec's "Known Hazards and Observed Behaviors". Nothing else in this file changed in that step: the Step 7 audit edited no requirement, so no other tick was re-verified.
 - The ten focus areas of the Step 4 prompt map to these items: runner choice CHK001–CHK002 · database isolation and dev-DB safety CHK010–CHK011, CHK030 · three layers CHK003, CHK027 · no mocked driver CHK004, CHK016 · coverage targets CHK012–CHK013, CHK021–CHK023 · cache, rate limiter and idempotency CHK005, CHK009, CHK016 · parallelism CHK014, CHK028 · CI readiness CHK007, CHK026, CHK029, CHK034 · coverage scope CHK008, CHK024–CHK025 · constitution CHK009, CHK017–CHK019, CHK036.
 - [requirements.md](./requirements.md) in this folder is the separate spec-quality checklist maintained by `/speckit.specify` and `/speckit.clarify`. It is 16/16; its Notes were refreshed in the same reconciliation. No item in either file is waived, so the gate for `/speckit.plan` is met with 40 of 40 and 16 of 16 items checked.
