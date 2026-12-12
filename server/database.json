@@ -6,5 +6,13 @@
         "user": {"ENV": "PG_USER"},
         "password": {"ENV": "PG_PASSWORD"},
         "database": {"ENV": "PG_DATABASE"}
+    },
+    "test": {
+        "driver": "pg",
+        "port": {"ENV": "TEST_PG_PORT"},
+        "host": {"ENV": "TEST_PG_HOST"},
+        "user": {"ENV": "TEST_PG_USER"},
+        "password": {"ENV": "TEST_PG_PASSWORD"},
+        "database": {"ENV": "TEST_PG_DATABASE"}
     }
 }
