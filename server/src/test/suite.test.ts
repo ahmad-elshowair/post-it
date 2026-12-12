@@ -2,12 +2,15 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import { inspect } from 'node:util';
-import { describe, expect, it, vi } from 'vitest';
+import cron from 'node-cron';
+import express from 'express';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SerializedError, TaskOptions, TestModuleState, TestResult } from 'vitest/node';
+import type { Request, Response } from 'express';
 import { assertTestDatabaseName, isTestDatabaseName } from '../utilities/testDatabase.js';
 import { COVERAGE_THRESHOLDS, MEASURED_SETS, findMissingMeasuredFiles } from './coverageSets.js';
 import { failClosedReporter, findUnexecutedTests } from './failClosedReporter.js';
-import { redisFake } from './fakes/redis.js';
+import fakeClient, { redisFake } from './fakes/redis.js';
 
 // ───── THE DATABASE NAME RULE ──────────────────────────────
 
@@ -33,6 +36,156 @@ describe('the test database rule', () => {
   });
 });
 
+// ───── THE TEST-MODE SEAMS OF THE PRODUCTION MODULES ──────────────────────────────
+
+// Every case loads its module again, so it reads the environment of its own run and not of an earlier import.
+describe('the test-mode seams of the production modules', () => {
+  // Holds nothing a real request has: a property read from it or written to it is only recorded.
+  const recordingTarget = <T extends object>(): { target: T; touches: string[] } => {
+    const touches: string[] = [];
+    const record = (trap: string, property: string | symbol): void => {
+      touches.push(`${trap} ${String(property)}`);
+    };
+
+    const target = new Proxy({} as unknown as T, {
+      get: (_target, property) => {
+        record('get', property);
+      },
+      set: (_target, property) => {
+        record('set', property);
+        return true;
+      },
+      has: (_target, property) => {
+        record('has', property);
+        return false;
+      },
+      deleteProperty: (_target, property) => {
+        record('delete', property);
+        return true;
+      },
+    });
+
+    return { target, touches };
+  };
+
+  const listenerCounts = (): Record<string, number> =>
+    Object.fromEntries(
+      process.eventNames().map((name) => [String(name), process.listenerCount(name)]),
+    );
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('config.ts reads its five pg_* values from TEST_PG_* while PG_* hold other values', async () => {
+    // Sentinels, not the values of either environment file: a failed assertion prints what it compares.
+    vi.stubEnv('TEST_PG_PORT', '6432');
+    vi.stubEnv('TEST_PG_HOST', 'test-host.invalid');
+    vi.stubEnv('TEST_PG_USER', 'test-user');
+    vi.stubEnv('TEST_PG_PASSWORD', 'test-password');
+    vi.stubEnv('TEST_PG_DATABASE', 'post_it_sentinel_test');
+    vi.stubEnv('PG_PORT', '7432');
+    vi.stubEnv('PG_HOST', 'shell-host.invalid');
+    vi.stubEnv('PG_USER', 'shell-user');
+    vi.stubEnv('PG_PASSWORD', 'shell-password');
+    vi.stubEnv('PG_DATABASE', 'post_it_shell_sentinel');
+    vi.resetModules();
+
+    const config = (await import('../configs/config.js')).default;
+
+    expect({
+      pg_port: config.pg_port,
+      pg_host: config.pg_host,
+      pg_user: config.pg_user,
+      pg_password: config.pg_password,
+      pg_database: config.pg_database,
+    }).toEqual({
+      pg_port: 6432,
+      pg_host: 'test-host.invalid',
+      pg_user: 'test-user',
+      pg_password: 'test-password',
+      pg_database: 'post_it_sentinel_test',
+    });
+  });
+
+  it('the pool refuses a database whose name lacks the suffix before it builds a pool, and names it', async () => {
+    vi.stubEnv('TEST_PG_DATABASE', 'post_it_decoy');
+    vi.resetModules();
+
+    // The pool itself is kept out of the assertions: a failure would print its options, which hold how to connect.
+    const outcome = await import('../database/pool.js').then(
+      () => 'the pool module loaded',
+      (error: unknown) => error,
+    );
+
+    expect(outcome).toBeInstanceOf(Error);
+    expect(String(outcome)).toContain('post_it_decoy');
+  });
+
+  it('the pool is built for the database TEST_PG_DATABASE names when it ends in the suffix', async () => {
+    vi.stubEnv('TEST_PG_DATABASE', 'post_it_sentinel_test');
+    vi.resetModules();
+
+    const pool = (await import('../database/pool.js')).default;
+
+    expect(pool.options.database).toBe('post_it_sentinel_test');
+
+    await pool.end();
+  });
+
+  it('a limiter built by createRateLimiter lets the request through and touches neither side of it', async () => {
+    vi.resetModules();
+
+    const { createRateLimiter } = await import('../middlewares/rateLimiter.js');
+    const buildOptions = vi.fn(() => {
+      throw new Error('test mode must not build the options of a limiter');
+    });
+    const request = recordingTarget<Request>();
+    const response = recordingTarget<Response>();
+    const next = vi.fn();
+
+    createRateLimiter(buildOptions)(request.target, response.target, next);
+
+    expect(next).toHaveBeenCalledExactlyOnceWith();
+    expect(request.touches).toEqual([]);
+    expect(response.touches).toEqual([]);
+    expect(buildOptions).not.toHaveBeenCalled();
+  });
+
+  it('importing the application calls no listen, starts no scheduled job and registers no process handler', async () => {
+    vi.resetModules();
+
+    // Loaded here, after the reset, so that the application would import this very instance.
+    const scheduledTasks = await import('../utilities/scheduledTasks.js');
+
+    // Each spy refuses instead of recording a call to report: the arguments of a real call are values of the
+    // environment, such as the port, and must not reach the output.
+    const refuse = (action: string) => () => {
+      throw new Error(`importing the application ${action}`);
+    };
+
+    vi.spyOn(express.application, 'listen').mockImplementation(refuse('called listen()'));
+    vi.spyOn(process, 'on').mockImplementation(refuse('registered a process handler'));
+    vi.spyOn(scheduledTasks, 'scheduledTokenCleanup').mockImplementation(
+      refuse('started the token cleanup'),
+    );
+    vi.spyOn(scheduledTasks, 'scheduledLinkPreviewEviction').mockImplementation(
+      refuse('started the link preview eviction'),
+    );
+
+    // The spies watch four calls. The state is read too, so that a job started by any other call is caught, and so
+    // is a handler added with addListener(), which never passes through on().
+    const scheduledBefore = cron.getTasks().size;
+    const listenersBefore = listenerCounts();
+
+    await expect(import('../app.js')).resolves.toBeDefined();
+
+    expect(cron.getTasks().size).toBe(scheduledBefore);
+    expect(listenerCounts()).toEqual(listenersBefore);
+  });
+});
+
 // ───── WHERE THIS FILE RUNS ──────────────────────────────
 
 it('the suite setup tests run in the setup project, before every other file', (context) => {
@@ -42,14 +195,15 @@ it('the suite setup tests run in the setup project, before every other file', (c
 // ───── THE MODULE FAKES ──────────────────────────────
 
 // The setup file registered the fake before this file was loaded, so the import below never reaches Redis.
+// The client is this file's own import of the fake, not a fresh one: a case that reset the modules before this one
+// makes a fresh import a new instance, while the replaced module keeps the instance the setup file handed out.
 it('every importer of the Redis module receives the fake client itself, never a copy', async () => {
   const replaced = await import('../database/redis.js');
-  const fake = await import('./fakes/redis.js');
 
   expect(
     replaced.default,
     'every importer of the Redis module must receive the fake client itself, not a copy of it',
-  ).toBe(fake.default);
+  ).toBe(fakeClient);
 
   // A copy of the fake module's exports would freeze the flag at its value of the moment of the copy.
   redisFake.setConnected(false);

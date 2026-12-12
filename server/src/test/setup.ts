@@ -34,6 +34,11 @@ vi.mock('../services/linkPreviewService.js', async (importOriginal) => {
   return { ...actual, default: fake.linkPreviewFake, linkPreviewService: fake.linkPreviewFake };
 });
 
+// The first import of the replaced module settles which instance of the fake every importer receives for the rest
+// of the file. That result outlives vi.resetModules(), and a fresh import of the fake does not, so the import is
+// made here, where the instance is the one the reset below empties.
+await import('../database/redis.js');
+
 beforeEach(() => {
   redisFake.reset();
 

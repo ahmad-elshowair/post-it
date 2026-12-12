@@ -1,5 +1,6 @@
-import { Request, Response } from 'express';
+import { NextFunction, Request, RequestHandler, Response } from 'express';
 import rateLimit from 'express-rate-limit';
+import type { Options } from 'express-rate-limit';
 import { RedisStore } from 'rate-limit-redis';
 import { createHash } from 'node:crypto';
 import config from '../configs/config.js';
@@ -54,12 +55,24 @@ const limitHandler = (req: Request, res: Response) => {
   });
 };
 
+// ───── LIMITER FACTORY ──────────────────────────────
+
+// FR-029: under test every limiter lets a request through unchanged. The options are built inside the factory,
+// because express-rate-limit initialises the store when a limiter is created, and no store may be built over the
+// fake of the suite.
+export const createRateLimiter = (buildOptions: () => Partial<Options>): RequestHandler =>
+  config.node_env === 'test'
+    ? (_req: Request, _res: Response, next: NextFunction) => {
+        next();
+      }
+    : rateLimit(buildOptions());
+
 // ───── GLOBAL LIMITER ──────────────────────────────
 
 /**
  * Limit requests globally (Tier 1).
  */
-export const globalLimiter = rateLimit({
+export const globalLimiter = createRateLimiter(() => ({
   windowMs: config.rate_limit_global_window_ms,
   max: config.rate_limit_global_max_requests,
   standardHeaders: true,
@@ -71,14 +84,14 @@ export const globalLimiter = rateLimit({
     prefix: 'rl:global:',
   }),
   handler: limitHandler,
-});
+}));
 
 // ───── LOGIN LIMITER ──────────────────────────────
 
 /**
  * Limit login requests for strict brute-force protection (5 req / 15 min per IP).
  */
-export const loginLimiter = rateLimit({
+export const loginLimiter = createRateLimiter(() => ({
   windowMs: config.rate_limit_auth_window_ms,
   max: config.rate_limit_auth_max_requests,
   standardHeaders: true,
@@ -90,7 +103,7 @@ export const loginLimiter = rateLimit({
     prefix: 'rl:auth:login:',
   }),
   handler: limitHandler,
-});
+}));
 
 // ───── REGISTER LIMITER ──────────────────────────────
 
@@ -98,7 +111,7 @@ export const loginLimiter = rateLimit({
  * Limit register requests for strict brute-force protection.
  * Independent counters from login limiter.
  */
-export const registerLimiter = rateLimit({
+export const registerLimiter = createRateLimiter(() => ({
   windowMs: config.rate_limit_auth_window_ms,
   max: config.rate_limit_auth_max_requests,
   standardHeaders: true,
@@ -110,7 +123,7 @@ export const registerLimiter = rateLimit({
     prefix: 'rl:auth:register:',
   }),
   handler: limitHandler,
-});
+}));
 
 // ───── REFRESH LIMITER ──────────────────────────────
 
@@ -120,7 +133,7 @@ export const registerLimiter = rateLimit({
  * Falls back to IP when no cookie is present.
  * Runs BEFORE auth middleware (FR-010).
  */
-export const refreshLimiter = rateLimit({
+export const refreshLimiter = createRateLimiter(() => ({
   windowMs: config.rate_limit_refresh_window_ms,
   max: config.rate_limit_refresh_max_requests,
   standardHeaders: true,
@@ -140,14 +153,14 @@ export const refreshLimiter = rateLimit({
     prefix: 'rl:refresh:',
   }),
   handler: limitHandler,
-});
+}));
 
 // ───── CONTENT CREATION LIMITER ──────────────────────────────
 
 /**
  * Limit content creation requests.
  */
-export const contentCreationLimiter = rateLimit({
+export const contentCreationLimiter = createRateLimiter(() => ({
   windowMs: config.rate_limit_content_window_ms,
   max: config.rate_limit_content_max_requests,
   standardHeaders: true,
@@ -179,14 +192,14 @@ export const contentCreationLimiter = rateLimit({
       },
     );
   },
-});
+}));
 
 // ───── TAG SEARCH LIMITER ──────────────────────────────
 
 /**
  * Limit tag search and trending requests (30 req/min per IP).
  */
-export const tagSearchLimiter = rateLimit({
+export const tagSearchLimiter = createRateLimiter(() => ({
   windowMs: config.rate_limit_tag_search_window_ms,
   max: config.rate_limit_tag_search_max,
   standardHeaders: true,
@@ -198,4 +211,4 @@ export const tagSearchLimiter = rateLimit({
     prefix: 'rl:tag-search:',
   }),
   handler: limitHandler,
-});
+}));

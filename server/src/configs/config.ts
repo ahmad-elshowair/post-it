@@ -2,6 +2,15 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+// ───── DATABASE VARIABLES BY MODE ──────────────────────────────
+
+type TDatabaseVariable = 'PORT' | 'HOST' | 'USER' | 'PASSWORD' | 'DATABASE';
+
+// FR-007: under test the database settings come from the suite's own variables, so no PG_* value of server/.env or
+// of the shell can name a database.
+const databaseVariable = (name: TDatabaseVariable): string | undefined =>
+  process.env[`${process.env.NODE_ENV === 'test' ? 'TEST_PG' : 'PG'}_${name}`];
+
 export default {
   // ───── SERVER CONFIGURATION ──────────────────────────────
   port: Number(process.env.PORT),
@@ -11,11 +20,11 @@ export default {
   node_env: String(process.env.NODE_ENV),
 
   // ───── POSTGRESQL DATABASE CONFIGURATION ──────────────────────────────
-  pg_port: Number(process.env.PG_PORT),
-  pg_host: process.env.PG_HOST,
-  pg_user: process.env.PG_USER,
-  pg_password: process.env.PG_PASSWORD,
-  pg_database: process.env.PG_DATABASE,
+  pg_port: Number(databaseVariable('PORT')),
+  pg_host: databaseVariable('HOST'),
+  pg_user: databaseVariable('USER'),
+  pg_password: databaseVariable('PASSWORD'),
+  pg_database: databaseVariable('DATABASE'),
   db_pool_max: Number(process.env.DB_POOL_MAX || 20),
   db_connection_timeout_ms: Number(process.env.DB_CONNECTION_TIMEOUT_MS || 5000),
   db_idle_timeout_ms: Number(process.env.DB_IDLE_TIMEOUT_MS || 30000),
