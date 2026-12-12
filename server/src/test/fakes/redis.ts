@@ -1,24 +1,28 @@
-// An in-process replacement for src/database/redis.ts. It opens no connection, so the suite never contacts
+// In-process replacement for src/database/redis.ts: it opens no connection, so the suite never contacts a Redis.
 
-// ───── THE STORE ──────────────────────────────
+// ───── STORE ──────────────────────────────
 
 type TStoredValue = { value: string; expiresAt: number | null };
 
+// What the idempotency middleware writes when it claims a key: its sentinel value, and its TTL in seconds.
 const CLAIM_SENTINEL = 'PENDING';
-
 const CLAIM_TTL_SECONDS = 86_400;
 
 const store = new Map<string, TStoredValue>();
 
-// ───── THE TWO INDEPENDENT SWITCHES ──────────────────────────────
+// ───── SWITCHES ──────────────────────────────
 
+// A live binding, as in src/database/redis.ts: every importer reads the current value each time.
 export let isRedisConnected = true;
 
 let isAvailable = true;
 
-// ───── THE COMMANDS ──────────────────────────────
+// The two switches are independent on purpose: the middleware checks the flag before its try, so a fake that
+// only drops the flag never reaches its catch.
 
-/** The commands the suite needs, each answering what ioredis answers. */
+// ───── COMMANDS ──────────────────────────────
+
+// Each command answers what ioredis answers.
 type TFakeRedisClient = {
   set(key: string, value: string, ...options: unknown[]): Promise<'OK' | null>;
   get(key: string): Promise<string | null>;
@@ -26,18 +30,15 @@ type TFakeRedisClient = {
   del(...keys: string[]): Promise<number>;
 };
 
-/** Build the error a command fails with while the fake is set unavailable. */
 const refused = (command: string): Error =>
   new Error(`redisFake refused "${command}": setAvailable(false) is in effect.`);
 
-/** Answer any command that is not implemented by throwing, so an unexpected caller fails by name. */
 const unsupported = (command: string) => (): never => {
   throw new Error(
     `redisFake does not implement "${command}". Add it to src/test/fakes/redis.ts when a test needs it.`,
   );
 };
 
-/** Read the expiry and the NX flag of a SET call, and refuse any other form, naming it. */
 const readSetOptions = (
   options: readonly unknown[],
 ): { expiresAt: number | null; onlyIfAbsent: boolean } => {
@@ -56,7 +57,6 @@ const readSetOptions = (
   return { expiresAt: Date.now() + seconds * 1000, onlyIfAbsent: true };
 };
 
-/** Read a stored value that has not expired yet, and forget one that has. */
 const read = (key: string): string | null => {
   const stored = store.get(key);
 
@@ -116,17 +116,13 @@ const commands = {
   },
 };
 
-/**
- * The two names that the language and the test tools look up on any object, whatever it is: `then` to await
- * it, `toJSON` to serialize it. They are no Redis command and the real client has neither, so the fake answers
- * undefined: a throwing stub would go off inside the message of a failed assertion that prints the client, and
- * would hide the failure that printed it.
- */
+// The names the language and the test tools look up on any object. A throwing stub under either goes off
+// inside the message of a failed assertion that prints the client, and hides the failure that printed it.
 const NOT_A_COMMAND: readonly string[] = ['then', 'toJSON'];
 
 const fakeClient: TFakeRedisClient = new Proxy({} as TFakeRedisClient, {
   get: (target, property) => {
-    // A symbol, and a member that every object inherits, keep the behaviour of the target. No command is either.
+    // A symbol or an inherited member is never a command: it keeps the behaviour of an ordinary object.
     if (typeof property !== 'string' || property in target || NOT_A_COMMAND.includes(property)) {
       return Reflect.get(target, property);
     }
@@ -139,28 +135,24 @@ const fakeClient: TFakeRedisClient = new Proxy({} as TFakeRedisClient, {
   },
 });
 
-// ───── THE CONTROLS A TEST HAS ──────────────────────────────
+// ───── CONTROLS ──────────────────────────────
 
-/** The controls a test has over the fake. The setup file calls `reset()` before every test. */
 export const redisFake = {
-  /** Empty the store and restore both switches. */
   reset(): void {
     store.clear();
     isRedisConnected = true;
     isAvailable = true;
   },
 
-  /** Raise or drop the connection flag; nothing else changes. */
   setConnected(connected: boolean): void {
     isRedisConnected = connected;
   },
 
-  /** Make every command answer or reject; the connection flag does not change. */
   setAvailable(available: boolean): void {
     isAvailable = available;
   },
 
-  /** Hold a key as a claim already taken, which is how the 409 case is produced without timing. */
+  // Holds a key as a claim already taken, which produces the 409 case without timing.
   holdKey(key: string): void {
     store.set(key, {
       value: CLAIM_SENTINEL,
@@ -168,14 +160,11 @@ export const redisFake = {
     });
   },
 
-  /** List the keys that are held and have not expired, in the order they were stored. */
+  // Only the keys that have not expired, in the order they were stored.
   entries(): readonly string[] {
     return [...store.keys()].filter((key) => read(key) !== null);
   },
 
-  /**
-   * Build the key the idempotency middleware uses for one request.
-   */
   idempotencyKey(args: { userId: string; method: string; routePath: string; key: string }): string {
     return `idem:${args.userId}:${args.method}:${args.routePath}:${args.key}`;
   },

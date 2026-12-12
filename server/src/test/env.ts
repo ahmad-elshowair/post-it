@@ -3,11 +3,10 @@ import dotenv from 'dotenv';
 import { isTestDatabaseName } from '../utilities/testDatabase.js';
 import type { TTestDatabaseSettings } from './types.js';
 
-// ───── WHAT .env.test MUST DEFINE ──────────────────────────────
+// ───── TEST ENVIRONMENT ──────────────────────────────
 
 export const TEST_ENV_FILE = '.env.test';
 
-/** The five variables of the test database connection. */
 export const TEST_DATABASE_VARIABLES: readonly string[] = [
   'TEST_PG_HOST',
   'TEST_PG_PORT',
@@ -16,7 +15,7 @@ export const TEST_DATABASE_VARIABLES: readonly string[] = [
   'TEST_PG_DATABASE',
 ];
 
-/** The ten variables the application reads without a default (FR-010). */
+// The ten the application reads without a default.
 export const TEST_APPLICATION_VARIABLES: readonly string[] = [
   'PORT',
   'BASE_URL',
@@ -30,15 +29,9 @@ export const TEST_APPLICATION_VARIABLES: readonly string[] = [
   'REFRESH_TOKEN_EXPIRY',
 ];
 
-// ───── LOADING .env.test ──────────────────────────────
-
 /**
- * Load .env.test into the process environment and refuse to continue until it defines everything the suite needs.
- * Idempotent: every call loads the file again with `override: true`, so the file's values always win.
- * @returns the connection settings of the test database
- * @throws Error - whose message ends with the line of contracts/commands-and-exit-codes.md, section 4, that
- * names what to do: the file is missing, `NODE_ENV` is not `test`, a required variable is missing (every
- * missing name is listed), or the database name does not end in `_test`
+ * Load .env.test over the shell and refuse to continue until it defines everything the suite needs.
+ * @throws Error - with one of the fixed lines of contracts/commands-and-exit-codes.md, section 4
  */
 export const loadTestEnvironment = (): TTestDatabaseSettings => {
   if (!existsSync(TEST_ENV_FILE)) {
@@ -69,7 +62,7 @@ export const loadTestEnvironment = (): TTestDatabaseSettings => {
     );
   }
 
-  // The empty defaults are never used: the checks above have refused every absent variable.
+  // The empty defaults are never used: the checks above refused every absent variable.
   const database = process.env.TEST_PG_DATABASE ?? '';
 
   if (!isTestDatabaseName(database)) {

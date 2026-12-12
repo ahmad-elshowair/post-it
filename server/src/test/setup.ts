@@ -3,15 +3,12 @@ import { loadTestEnvironment } from './env.js';
 import { linkPreviewFake } from './fakes/linkPreview.js';
 import { redisFake } from './fakes/redis.js';
 
-// Runs before every test file, in its worker: the environment of the context, the module fakes, and a clean
-// fake before every test.
-
-// ───── THE ENVIRONMENT OF THIS TEST CONTEXT ──────────────────────────────
+// ───── TEST SETUP ──────────────────────────────
 
 // Before any application module is imported, so .env.test always wins over the shell and over server/.env.
 loadTestEnvironment();
 
-// Assigned again for every file: one that failed to restore the zone cannot pass it to the next (FR-035).
+// Assigned again for every file: a file that failed to restore the zone cannot pass it to the next.
 process.env.TZ = 'UTC';
 
 const mediaDir = inject('mediaDir');
@@ -22,10 +19,8 @@ if (typeof mediaDir !== 'string') {
   );
 }
 
-// Assigned after .env.test was loaded, so an entry in that file cannot send a test's files elsewhere (FR-014).
+// Assigned after .env.test was loaded, so an entry in that file cannot send a test's files elsewhere.
 process.env.DM_STORAGE_DIR = mediaDir;
-
-// ───── THE MODULE FAKES ──────────────────────────────
 
 // Vitest hoists both calls above the imports. Each factory returns the fake module itself, never a copy:
 // a copy would hand every importer a value of `isRedisConnected` frozen at the time of the copy.
@@ -35,11 +30,9 @@ vi.mock('../services/linkPreviewService.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/linkPreviewService.js')>();
   const fake = await import('./fakes/linkPreview.js');
 
-  // Only the instance is replaced. extractFirstUrl and normalizeUrl stay the real parsers.
+  // Only the instance is replaced: extractFirstUrl and normalizeUrl stay the real parsers.
   return { ...actual, default: fake.linkPreviewFake, linkPreviewService: fake.linkPreviewFake };
 });
-
-// ───── A CLEAN FAKE BEFORE EVERY TEST ──────────────────────────────
 
 beforeEach(() => {
   redisFake.reset();

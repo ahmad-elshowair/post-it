@@ -3,11 +3,10 @@ import { basename, dirname, join } from 'node:path';
 import type { ResolvedCoverageOptions } from 'vitest/node';
 import type { TMeasuredSet } from './types.js';
 
-// ───── THE MEASURED SETS (FR-037) ──────────────────────────────
+// ───── MEASURED SETS ──────────────────────────────
 
-// The single list every threshold applies to. A file joins when tests for its behavior exist and never leaves
-// to make the coverage check pass (FR-038). The pure modules this feature adds and ssrfGuard.ts stay out.
-
+// A file joins when tests for it exist and never leaves to make the coverage check pass. testDatabase.ts, the
+// two cursor codecs and ssrfGuard.ts stay out.
 export const MEASURED_SETS: readonly TMeasuredSet[] = [
   {
     layer: 'utilities',
@@ -36,12 +35,10 @@ export const MEASURED_SETS: readonly TMeasuredSet[] = [
   },
 ];
 
-// ───── THE THRESHOLDS THE RUNNER ENFORCES (FR-037, FR-038) ──────────────────────────────
+// ───── THRESHOLDS ──────────────────────────────
 
-/** What `test.coverage.thresholds` accepts. */
 type TCoverageThresholds = NonNullable<ResolvedCoverageOptions['thresholds']>;
 
-/** The four measures a layer enforces on every one of its files. */
 type TPerFileThresholds = {
   statements: number;
   functions: number;
@@ -50,9 +47,7 @@ type TPerFileThresholds = {
   perFile: true;
 };
 
-/**
- * Stand for a layer's files with one glob pattern, so the runner names the set in a line.
- */
+// One glob per layer, so that the runner names the set in a line.
 const toThresholdGlob = (files: readonly string[]): string => {
   const namesByDirectory = new Map<string, string[]>();
 
@@ -71,9 +66,6 @@ const toThresholdGlob = (files: readonly string[]): string => {
   return groups.length === 1 ? groups[0] : `{${groups.join(',')}}`;
 };
 
-/**
- * Name the four measures of one baseline, each enforced per file.
- */
 const measuresPerFile = (threshold: number): TPerFileThresholds => ({
   statements: threshold,
   functions: threshold,
@@ -82,11 +74,6 @@ const measuresPerFile = (threshold: number): TPerFileThresholds => ({
   perFile: true,
 });
 
-/**
- * Build one entry per layer of the measured sets, keyed by the glob that stands for its files.
- * @param sets - the measured sets
- * @returns the value of `test.coverage.thresholds`
- */
 const buildCoverageThresholds = (sets: readonly TMeasuredSet[]): TCoverageThresholds => {
   const byGlob: Record<string, TPerFileThresholds> = {};
 
@@ -99,13 +86,10 @@ const buildCoverageThresholds = (sets: readonly TMeasuredSet[]): TCoverageThresh
 
 export const COVERAGE_THRESHOLDS: TCoverageThresholds = buildCoverageThresholds(MEASURED_SETS);
 
-// ───── THE CHECK BEHIND THE THRESHOLDS (FR-038) ──────────────────────────────
+// ───── THE CHECK BEHIND THE THRESHOLDS ──────────────────────────────
 
 /**
- * Name each file of the measured sets that is not on disk.
- * A threshold whose file is missing enforces nothing, so the suite setup tests fail on any name returned here.
- * @param root - the directory the paths of the measured sets are relative to
- * @returns the missing paths, in the order of the measured sets
+ * Name the measured files that are missing from a directory. A threshold whose file is missing enforces nothing.
  */
 export const findMissingMeasuredFiles = (root: string): string[] =>
   MEASURED_SETS.flatMap((set) => set.files).filter((file) => !existsSync(join(root, file)));

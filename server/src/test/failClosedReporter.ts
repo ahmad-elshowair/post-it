@@ -11,23 +11,17 @@ import type { TPreflightProblem } from './types.js';
 // ───── WHAT THE VERDICT READS ──────────────────────────────
 
 // Narrowed on purpose: a real module satisfies each type, and suite.test.ts hand-builds one without a cast.
-
-/** The part of a test case the verdict reads: its name, its mode and the state of its result. */
 type TReportedTest = Pick<TestCase, 'fullName'> & {
   options: Pick<TaskOptions, 'mode'>;
   result: () => { state: TestResult['state'] };
 };
 
-/** The part of a test module the verdict reads: its path, its state and every test it holds. */
 type TReportedModule = Pick<TestModule, 'relativeModuleId' | 'state'> & {
   children: { allTests: () => Iterable<TReportedTest> };
 };
 
 // ───── THE VERDICT ──────────────────────────────
 
-/**
- * Say why one test did not execute, or return null when it ran and passed or failed.
- */
 const unexecutedReason = (test: TReportedTest): string | null => {
   if (test.options.mode !== 'run') {
     return `it.${test.options.mode}`;
@@ -46,11 +40,7 @@ const unexecutedReason = (test: TReportedTest): string | null => {
   return null;
 };
 
-/**
- * List every test that did not execute and every module that did not finish, one line each.
- * @param testModules - the modules of one run, as the runner hands them to a reporter
- * @returns one line per offender, in the order the modules and their tests are given
- */
+/** List one line per test that did not execute and per module that did not finish, in the order given. */
 export const findUnexecutedTests = (testModules: Iterable<TReportedModule>): string[] => {
   const lines: string[] = [];
 
@@ -75,7 +65,6 @@ export const findUnexecutedTests = (testModules: Iterable<TReportedModule>): str
 
 // ───── THE LAST LINES ──────────────────────────────
 
-/** Tell whether a value is the problem a serialized PreflightError carries. */
 const isCarriedProblem = (value: unknown): value is TPreflightProblem =>
   typeof value === 'object' &&
   value !== null &&
@@ -84,11 +73,7 @@ const isCarriedProblem = (value: unknown): value is TPreflightProblem =>
   'fixCommand' in value &&
   typeof value.fixCommand === 'string';
 
-/**
- * Build the block that ends the run for one unhandled error.
- * A preflight problem is repeated with its fix, as the global setup printed it. A plain `Error` is its message
- * alone, as a stack trace shows it; any other error keeps its name.
- */
+// A plain Error is shown as a stack trace shows it: its message alone.
 const unhandledBlock = (error: SerializedError): string => {
   if (error.name === 'PreflightError' && isCarriedProblem(error.problem)) {
     return `${error.problem.message}\nfix: ${error.problem.fixCommand}`;
@@ -100,10 +85,9 @@ const unhandledBlock = (error: SerializedError): string => {
 };
 
 /**
- * Fail the run when any test did not execute, so the run fails closed.
- * Prints one line per offender after the default reporter, and sets `process.exitCode = 1` when there are any.
- * This hook is the last output of a run, so the block of every unhandled error is repeated after them: a run
- * that could not start then ends with its cause and the command that fixes it.
+ * Fail the run when any test did not execute.
+ * This hook is the last output of a run, so every unhandled error is repeated after it: a run that could not
+ * start then ends with its cause and the command that fixes it.
  */
 export const failClosedReporter: Reporter = {
   onTestRunEnd(testModules, unhandledErrors, _reason) {

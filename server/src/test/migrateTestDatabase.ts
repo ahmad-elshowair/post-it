@@ -5,21 +5,20 @@ import dotenv from 'dotenv';
 import { loadTestEnvironment } from './env.js';
 import { PreflightError, checkTestDatabase, listCommittedMigrations } from './preflight.js';
 
-// What `pnpm run migrate:test` runs. It is the only command that changes the schema of the test database,
-// and it can reach no other database (FR-008).
+// What `pnpm run migrate:test` runs: the only command that changes the schema of the test database, and it can
+// reach no other database.
 
 // ───── WHAT THE COMMAND TOUCHES ──────────────────────────────
 
-/** The environment file of the application, which db-migrate loads by itself. */
+// The application's environment file, which db-migrate loads by itself.
 const APPLICATION_ENV_FILE = '.env';
 
-/** The directory the committed migrations are read from. */
 const MIGRATIONS_DIR = 'migrations';
 
-/** The environment of database.json, which reads TEST_PG_* and nothing else. */
+// The environment of database.json, which reads TEST_PG_* and nothing else.
 const MIGRATION_ENVIRONMENT = 'test';
 
-/** The command line of db-migrate, resolved here so the run needs neither a shell nor the PATH. */
+// Resolved here, so that the run needs neither a shell nor the PATH.
 const DB_MIGRATE_CLI: string = createRequire(import.meta.url).resolve('db-migrate/bin/db-migrate');
 
 // ───── THE ONE REFUSAL BEFORE ANYTHING STARTS ──────────────────────────────
@@ -30,17 +29,14 @@ const DATABASE_URL_MESSAGE = [
   'Unset it and run the command again.',
 ].join('\n');
 
-/**
- * Tell whether the application's environment file holds a DATABASE_URL entry, whatever its value.
- * The file is read for that one name and nothing of it is repeated.
- */
+// The file is read for that one name, and nothing of it is repeated.
 const applicationEnvDefinesDatabaseUrl = (): boolean =>
   existsSync(APPLICATION_ENV_FILE) &&
   Object.hasOwn(dotenv.parse(readFileSync(APPLICATION_ENV_FILE)), 'DATABASE_URL');
 
-// ───── THE CHILD PROCESS ──────────────────────────────
+// ───── THE COMMAND ──────────────────────────────
 
-/** Hand db-migrate the loaded variables, and never DATABASE_URL. */
+// db-migrate gives DATABASE_URL priority over every environment of database.json, so the child never gets it.
 const childEnvironment = (): NodeJS.ProcessEnv => {
   const environment = { ...process.env };
 
@@ -49,10 +45,6 @@ const childEnvironment = (): NodeJS.ProcessEnv => {
   return environment;
 };
 
-/**
- * Apply the committed migrations to the test database through the `test` environment of database.json.
- * @returns whether db-migrate exited with code 0
- */
 const migrate = (): boolean => {
   const run = spawnSync(process.execPath, [DB_MIGRATE_CLI, 'up', '-e', MIGRATION_ENVIRONMENT], {
     env: childEnvironment(),
@@ -74,13 +66,6 @@ const migrate = (): boolean => {
   return true;
 };
 
-// ───── THE COMMAND ──────────────────────────────
-
-/**
- * Prepare the test database and report whether it is ready.
- * @returns the exit code: 0 only when the database holds exactly the committed migrations
- * @throws Error - from the environment file, the preflight, or the migration itself
- */
 const main = async (): Promise<number> => {
   const settings = loadTestEnvironment();
 

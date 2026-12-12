@@ -3,26 +3,20 @@ import type { TestProjectInlineConfiguration, TestUserConfig } from 'vitest/conf
 import { COVERAGE_THRESHOLDS } from './coverageSets.js';
 import { failClosedReporter } from './failClosedReporter.js';
 
-// The `test` object of vitest.config.ts. It lives here, inside the `include` of tsconfig.json and the lint and
-// prettier globs, so every rule of FR-039 covers the configuration.
+// ───── TEST RUNNER CONFIG ──────────────────────────────
 
-// ───── THE FILES OF EACH LAYER, WRITTEN ONCE ──────────────────────────────
+// The `test` object of vitest.config.ts, kept under src/ so that the type check, lint and prettier cover it.
 
 export const SUITE_TEST_FILE = 'src/test/suite.test.ts' as const;
 export const MODEL_TEST_GLOB = 'src/models/**/*.test.ts' as const;
 export const API_TEST_GLOB = 'src/**/*.api.test.ts' as const;
 
-/** Every test file under src/. */
 const ANY_TEST_GLOB = 'src/**/*.test.ts';
-
-/** What a worker runs before every test file, and what the main process runs once per run. */
 const SETUP_FILE = './src/test/setup.ts';
 const GLOBAL_SETUP_FILE = './src/test/globalSetup.ts';
 
-// ───── THE FOUR PROJECTS, IN THE ORDER THEY RUN ──────────────────────────────
-
 // `unit` takes every test file the other three do not, so a test file that no project collects cannot exist.
-// The two projects that use the database never overlap: each runs its files one at a time (FR-016).
+// The two projects that use the database run their files one at a time.
 const projects: TestProjectInlineConfiguration[] = [
   {
     test: { name: 'setup', include: [SUITE_TEST_FILE], sequence: { groupOrder: 0 } },
@@ -53,14 +47,10 @@ const projects: TestProjectInlineConfiguration[] = [
   },
 ];
 
-// ───── THE TEST OBJECT ──────────────────────────────
-
-/** The value of the `test` key in vitest.config.ts. */
 export const testConfig: TestUserConfig = {
   projects,
   setupFiles: [SETUP_FILE],
   globalSetup: [GLOBAL_SETUP_FILE],
-  // Fail closed: a focused test fails the run, and a run with no test fails too (FR-002, FR-039).
   allowOnly: false,
   passWithNoTests: false,
   reporters: ['default', failClosedReporter],

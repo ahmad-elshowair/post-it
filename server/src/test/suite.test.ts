@@ -9,7 +9,7 @@ import { COVERAGE_THRESHOLDS, MEASURED_SETS, findMissingMeasuredFiles } from './
 import { failClosedReporter, findUnexecutedTests } from './failClosedReporter.js';
 import { redisFake } from './fakes/redis.js';
 
-// ───── THE DATABASE NAME RULE (FR-011a) ──────────────────────────────
+// ───── THE DATABASE NAME RULE ──────────────────────────────
 
 describe('the test database rule', () => {
   it('rejects a name without the _test suffix', () => {
@@ -33,13 +33,13 @@ describe('the test database rule', () => {
   });
 });
 
-// ───── WHERE THIS FILE RUNS (FR-011) ──────────────────────────────
+// ───── WHERE THIS FILE RUNS ──────────────────────────────
 
 it('the suite setup tests run in the setup project, before every other file', (context) => {
   expect(context.task.file.projectName).toBe('setup');
 });
 
-// ───── THE MODULE FAKES (FR-033) ──────────────────────────────
+// ───── THE MODULE FAKES ──────────────────────────────
 
 // The setup file registered the fake before this file was loaded, so the import below never reaches Redis.
 it('every importer of the Redis module receives the fake client itself, never a copy', async () => {
@@ -74,16 +74,14 @@ it('an unknown command of the fake client throws by name, and no other lookup do
   expect(() => String(fake.default)).not.toThrow();
 });
 
-// ───── THE FAIL-CLOSED VERDICT (FR-039) ──────────────────────────────
+// ───── THE FAIL-CLOSED VERDICT ──────────────────────────────
 
-/** Build the part of a test case that the verdict reads. */
 const makeReportedTest = (
   fullName: string,
   mode: TaskOptions['mode'],
   state: TestResult['state'],
 ) => ({ fullName, options: { mode }, result: () => ({ state }) });
 
-/** Build the part of a test module that the verdict reads. */
 const makeReportedModule = (
   relativeModuleId: string,
   state: TestModuleState,
@@ -167,7 +165,6 @@ describe('the fail-closed verdict', () => {
 
 // ───── THE LAST LINES OF A RUN THAT DID NOT END CLEANLY ──────────────────────────────
 
-/** Run the reporter once on hand-made unhandled errors; return what it printed and the exit code it left. */
 const runReporter = (
   unhandledErrors: SerializedError[],
 ): { printed: string[]; exitCode: number | string | undefined } => {
@@ -220,7 +217,7 @@ describe('the last lines of a failed run', () => {
   });
 });
 
-// ───── THE LAYOUT OF THE TEST FILES ON DISK (FR-001, FR-016) ──────────────────────────────
+// ───── THE LAYOUT OF THE TEST FILES ON DISK ──────────────────────────────
 
 const MODEL_DIRECTORY = 'src/models/';
 const API_TEST_SUFFIX = '.api.test.ts';
@@ -232,7 +229,6 @@ const listSourceFiles = (): string[] =>
     .map((entry) => `src/${entry.split(sep).join('/')}`)
     .filter((file) => file.endsWith('.ts'));
 
-/** Tell whether a test file belongs to one of the two layers that use the database. */
 const isDatabaseTestFile = (file: string): boolean =>
   (file.startsWith(MODEL_DIRECTORY) && file.endsWith('.test.ts')) || file.endsWith(API_TEST_SUFFIX);
 
@@ -266,9 +262,9 @@ describe('the layout of the test files', () => {
   });
 });
 
-// ───── THE MIGRATION ENVIRONMENT OF THE TEST DATABASE (FR-008, FR-011b) ──────────────────────────────
+// ───── THE MIGRATION ENVIRONMENT OF THE TEST DATABASE ──────────────────────────────
 
-/** The environments of server/database.json, each keyed by the name of its setting. */
+/** The environments of database.json, keyed by name. */
 type TDatabaseEnvironments = Record<string, Record<string, unknown>>;
 
 describe('the test environment of database.json', () => {
@@ -289,11 +285,10 @@ describe('the test environment of database.json', () => {
   });
 });
 
-// ───── THE MEASURED SETS (FR-038) ──────────────────────────────
+// ───── THE MEASURED SETS ──────────────────────────────
 
 const measuredFiles: readonly string[] = MEASURED_SETS.flatMap((set) => set.files);
 
-/** Make a throwaway directory under the system's temporary folder that holds one empty file at each path. */
 const makeTree = (files: readonly string[]): string => {
   const root = mkdtempSync(join(tmpdir(), 'post-it-014-'));
 
@@ -305,7 +300,6 @@ const makeTree = (files: readonly string[]): string => {
   return root;
 };
 
-/** Remove a throwaway directory, whatever the test did. */
 const removeTree = (root: string): void => rmSync(root, { recursive: true, force: true });
 
 describe('the measured sets', () => {

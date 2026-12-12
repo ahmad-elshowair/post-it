@@ -5,18 +5,11 @@ import type { TestProject } from 'vitest/node';
 import { loadTestEnvironment } from './env.js';
 import { PreflightError, checkTestDatabase } from './preflight.js';
 
-// ───── THE PER-RUN MEDIA FOLDER ──────────────────────────────
+// ───── GLOBAL SETUP ──────────────────────────────
 
-/** What the folder starts with, under the system's temporary folder (FR-014). */
 const MEDIA_DIR_PREFIX = 'post-it-test-';
 
-// ───── WHY A RUN CANNOT START ──────────────────────────────
-
-/**
- * Print why the run cannot start: the problem, then the command that fixes it.
- * Vitest prints its own report after this point, and the fail-closed reporter repeats the block as the
- * last lines of the run.
- */
+// Vitest prints its own report after this, and the fail-closed reporter repeats the block as the last lines.
 const reportStartupFailure = (error: unknown): void => {
   const block =
     error instanceof PreflightError
@@ -28,13 +21,10 @@ const reportStartupFailure = (error: unknown): void => {
   console.error(block);
 };
 
-// ───── THE GLOBAL SETUP ──────────────────────────────
-
 /**
  * Run once per run, in the main process: refuse a machine that is not ready, then isolate what the run writes.
- * @param project - the project being run; it carries the provided context to every test file
+ * @param project - carries the provided context to every test file
  * @returns the teardown that removes the per-run media folder
- * @throws Error - when the environment file or the test database is not ready. No test is loaded then
  */
 export default async function globalSetup(project: TestProject): Promise<() => Promise<void>> {
   try {
