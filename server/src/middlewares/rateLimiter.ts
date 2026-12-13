@@ -10,10 +10,7 @@ import { ICustomRequest } from '../interfaces/ICustomRequest.js';
 
 // ───── RATE LIMIT HELPERS ──────────────────────────────
 
-/**
- * Send command with strict timeout to prevent hangs.
- * If Redis is down, the command is queued but our timeout will trigger first.
- */
+// If Redis is down, the command is queued but our timeout will trigger first.
 const safeSendCommand = async (...args: string[]) => {
   const timeoutPromise = new Promise((_, reject) =>
     setTimeout(() => reject(new Error('Redis command timeout')), 200),
@@ -29,9 +26,8 @@ const safeSendCommand = async (...args: string[]) => {
   });
 };
 
-/**
- * Handle standardized 429 Error (SC-002: Structured Security Logging).
- */
+// One JSON line, as OR-002 asks: the log of every 429 is structured and names the source IP,
+// the endpoint and the limiter that refused.
 const limitHandler = (req: Request, res: Response) => {
   let type = 'GLOBAL_LIMIT';
   if (req.path.includes('/login')) type = 'LOGIN_LIMIT';
@@ -57,9 +53,11 @@ const limitHandler = (req: Request, res: Response) => {
 
 // ───── LIMITER FACTORY ──────────────────────────────
 
-// FR-029: under test every limiter lets a request through unchanged. The options are built inside the factory,
-// because express-rate-limit initialises the store when a limiter is created, and no store may be built over the
-// fake of the suite.
+/**
+ * FR-029: under test every limiter lets a request through unchanged. The options are built inside the factory,
+ * because express-rate-limit initialises the store when a limiter is created, and no store may be built over the
+ * fake of the suite.
+ */
 export const createRateLimiter = (buildOptions: () => Partial<Options>): RequestHandler =>
   config.node_env === 'test'
     ? (_req: Request, _res: Response, next: NextFunction) => {
@@ -69,9 +67,6 @@ export const createRateLimiter = (buildOptions: () => Partial<Options>): Request
 
 // ───── GLOBAL LIMITER ──────────────────────────────
 
-/**
- * Limit requests globally (Tier 1).
- */
 export const globalLimiter = createRateLimiter(() => ({
   windowMs: config.rate_limit_global_window_ms,
   max: config.rate_limit_global_max_requests,
@@ -88,9 +83,7 @@ export const globalLimiter = createRateLimiter(() => ({
 
 // ───── LOGIN LIMITER ──────────────────────────────
 
-/**
- * Limit login requests for strict brute-force protection (5 req / 15 min per IP).
- */
+/** Keyed by IP. */
 export const loginLimiter = createRateLimiter(() => ({
   windowMs: config.rate_limit_auth_window_ms,
   max: config.rate_limit_auth_max_requests,
@@ -107,10 +100,7 @@ export const loginLimiter = createRateLimiter(() => ({
 
 // ───── REGISTER LIMITER ──────────────────────────────
 
-/**
- * Limit register requests for strict brute-force protection.
- * Independent counters from login limiter.
- */
+/** Keyed by IP, and counted apart from the login limiter. */
 export const registerLimiter = createRateLimiter(() => ({
   windowMs: config.rate_limit_auth_window_ms,
   max: config.rate_limit_auth_max_requests,
@@ -127,12 +117,7 @@ export const registerLimiter = createRateLimiter(() => ({
 
 // ───── REFRESH LIMITER ──────────────────────────────
 
-/**
- * Limit refresh token requests (30 req / 1 min per cookie hash).
- * Keyed by SHA-256 hash of refresh_token cookie (truncated to 16 hex chars).
- * Falls back to IP when no cookie is present.
- * Runs BEFORE auth middleware (FR-010).
- */
+/** Runs before the auth middleware (FR-010). */
 export const refreshLimiter = createRateLimiter(() => ({
   windowMs: config.rate_limit_refresh_window_ms,
   max: config.rate_limit_refresh_max_requests,
@@ -157,9 +142,6 @@ export const refreshLimiter = createRateLimiter(() => ({
 
 // ───── CONTENT CREATION LIMITER ──────────────────────────────
 
-/**
- * Limit content creation requests.
- */
 export const contentCreationLimiter = createRateLimiter(() => ({
   windowMs: config.rate_limit_content_window_ms,
   max: config.rate_limit_content_max_requests,
@@ -196,9 +178,7 @@ export const contentCreationLimiter = createRateLimiter(() => ({
 
 // ───── TAG SEARCH LIMITER ──────────────────────────────
 
-/**
- * Limit tag search and trending requests (30 req/min per IP).
- */
+/** Keyed by IP. */
 export const tagSearchLimiter = createRateLimiter(() => ({
   windowMs: config.rate_limit_tag_search_window_ms,
   max: config.rate_limit_tag_search_max,

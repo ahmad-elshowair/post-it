@@ -14,7 +14,6 @@ const CLAIM_SENTINEL = 'PENDING';
 // ───── MIDDLEWARE ──────────────────────────────
 
 /**
- * Idempotency-Key middleware for POST/PUT/PATCH routes only.
  * Validates UUID v4 header, claims via Redis SET NX with 'PENDING' sentinel,
  * caches non-5xx response on completion. Fail-open on Redis unavailability.
  *

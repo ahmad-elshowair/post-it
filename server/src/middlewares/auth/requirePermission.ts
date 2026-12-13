@@ -4,11 +4,10 @@ import permissionCache from '../../services/permissionCache.js';
 import { ICustomRequest } from '../../interfaces/ICustomRequest.js';
 
 /**
- * Create middleware that gates a route on a specific permission.
- * Must be used AFTER authorizeUser (req.user must be populated).
- * @param permissionName - the permission to require (e.g. 'roles.manage')
- * @throws {401} if no authenticated user on the request
- * @throws {403} if user lacks the required permission or is banned
+ * Must be used after authorizeUser (req.user must be populated).
+ * @param permissionName - e.g. 'roles.manage'
+ * @returns 401 if no authenticated user is on the request, 403 if the user lacks the
+ *   required permission or is banned, 500 if the permission cache or the database throws
  */
 const requirePermission = (permissionName: string) => {
   return async (req: ICustomRequest, res: Response, next: NextFunction): Promise<void> => {

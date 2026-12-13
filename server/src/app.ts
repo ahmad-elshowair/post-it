@@ -13,9 +13,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app: Application = express();
 
+// ───── GLOBAL MIDDLEWARE ──────────────────────────────
+
 app.use('/api/images', express.static(path.join(__dirname, '../public/images')));
 
-// use the middleware of express.json and helmet and morgan
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 const prodCSPDirectives: Record<string, string[]> = {
@@ -52,16 +53,16 @@ app.use(
 app.use(morgan('dev'));
 app.use(cookieParser());
 
+// ───── CORS ──────────────────────────────
+
 const allowedOrigins =
   config.node_env === 'development'
     ? ['http://localhost:3000', config.client_url_dev]
     : [config.client_url_prod];
 
-// use the cors
 app.use(
   cors({
     origin: function (origin, callback) {
-      // IN development MODE, ACCEPT REQUESTS FROM ANT ORIGIN.
       if (config.node_env === 'development') {
         callback(null, true);
       } else if (!origin || allowedOrigins.includes(origin)) {
@@ -88,15 +89,16 @@ app.use(
   }),
 );
 
-// create a get request of home endpoint
+// ───── ROUTES ──────────────────────────────
+
 app.get('/', (_req: Request, res: Response) => {
   res.send('Hello World!');
 });
 
-// use all routes
 app.use('/api', routes);
 
-// use middleware of error
+// ───── ERROR HANDLING ──────────────────────────────
+
 app.use(errorMiddleware);
 
 app.use((_req: Request, res: Response) => {

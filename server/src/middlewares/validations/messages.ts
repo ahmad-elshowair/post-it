@@ -26,7 +26,6 @@ export const validateSendMessage = [
 ];
 
 /**
- * Handle validation errors for sending a direct message.
  * Unlike the shared `validationMiddleware` (always 400), separates invalid
  * route params (400, taking precedence) from invalid body fields (422).
  * Must run after `validateSendMessage`.
