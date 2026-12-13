@@ -6,10 +6,11 @@ import { createPaginationResult, getCursorPaginationOptions } from '../utilities
 import { sendResponse } from '../utilities/response.js';
 import { bookmark_model } from './factory.js';
 
+// ───── BOOKMARK TOGGLE ──────────────────────────────
+
 /**
- * Toggle bookmark on/off for a post.
  * @route POST /api/bookmarks/:post_id
- * @returns 200 with bookmark record or unbookmark confirmation, 404 if post not found
+ * @returns 200 with bookmark record or unbookmark confirmation, or 401 if unauthenticated
  */
 const toggle = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -56,6 +57,8 @@ const toggle = async (req: ICustomRequest, res: Response, next: NextFunction) =>
   }
 };
 
+// ───── BOOKMARK LIST & STATUS ──────────────────────────────
+
 /**
  * Retrieve a paginated list of the authenticated user's bookmarks.
  * @route GET /api/bookmarks
@@ -91,7 +94,7 @@ const getBookmarks = async (req: ICustomRequest, res: Response, next: NextFuncti
 /**
  * Check if the authenticated user has bookmarked a specific post.
  * @route GET /api/bookmarks/is-bookmarked/:post_id
- * @returns 200 with boolean indicating bookmark status
+ * @returns 200 with boolean indicating bookmark status, or 401 if unauthenticated
  */
 const checkBookmark = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {

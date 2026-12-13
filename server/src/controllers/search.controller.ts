@@ -5,8 +5,9 @@ import { search_model } from './factory.js';
 import { sendResponse } from '../utilities/response.js';
 
 /**
- * Search posts by keywords using full-text search.
- * @route GET /api/search?q=...&limit=...&cursor=...&direction=...
+ * Search posts by keywords using full-text search. Takes `q`, `limit`, `cursor` and
+ * `direction` as query parameters.
+ * @route GET /api/search
  * @returns 200 with paginated search results, 400 for validation/cursor errors, 401 if unauthenticated
  */
 const search = async (req: ICustomRequest, res: Response, next: NextFunction) => {

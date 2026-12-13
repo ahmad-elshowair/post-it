@@ -10,21 +10,21 @@ import { TargetType, ReportStatus } from '../types/report.js';
 type ModerationAction = 'report.dismiss' | 'report.resolve';
 type ModerationStatus = 'dismissed' | 'resolved';
 
-/**
- * Shared handler for dismiss/resolve moderation actions.
- * Acquires a PoolClient, begins transaction, calls the model method,
- * emits audit event within same transaction, then commits.
- *
- * If model returns null (report not pending), rolls back and opens a
- * separate connection via getById() to distinguish 404 (not found)
- * from 409 (already handled). This second connection is self-managed
- * by the model's pool.connect/finally-release pattern.
- */
+// If model returns null (report not pending), rolls back and opens a separate connection via
+// getById() to distinguish 404 (not found) from 409 (already handled). This second connection is
+// self-managed by the model's `pool.query`.
 const handleModerationAction = (
   action: ModerationAction,
   status: ModerationStatus,
   modelMethod: 'dismiss' | 'resolve',
 ) => {
+  /**
+   * Writes the new status and its audit record in one transaction.
+   * @route PATCH /api/reports/:id/dismiss
+   * @route PATCH /api/reports/:id/resolve
+   * @returns 200 with the updated report, 401 if unauthenticated, 404 if no report has that ID, 409 if the
+   *   report is no longer pending
+   */
   return async (req: ICustomRequest, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
@@ -76,11 +76,13 @@ const handleModerationAction = (
   };
 };
 
+// ───── CREATE & LIST REPORTS ──────────────────────────────
+
 /**
- * Create a new report against a post, comment, or user profile.
- * Validates target existence and prevents self-reporting.
+ * The target is a post, a comment or a user profile.
  * @route POST /api/reports
- * @returns 201 with created report, 403 on self-report, 404 if target not found, 409 on duplicate
+ * @returns 201 with created report, 401 if unauthenticated, 403 on self-report, 404 if target not found, 409 on
+ *   duplicate
  */
 const createReport = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -119,7 +121,7 @@ const createReport = async (req: ICustomRequest, res: Response, next: NextFuncti
 };
 
 /**
- * List reports with optional filters and offset pagination (admin/moderator only).
+ * Offset pagination, for holders of `reports.manage` only.
  * @route GET /api/reports
  * @returns 200 with paginated report list
  */
@@ -138,12 +140,13 @@ const listReports = async (req: ICustomRequest, res: Response, next: NextFunctio
   }
 };
 
+// ───── DISMISS, RESOLVE & STATS ──────────────────────────────
+
 const dismissReport = handleModerationAction('report.dismiss', 'dismissed', 'dismiss');
 
 const resolveReport = handleModerationAction('report.resolve', 'resolved', 'resolve');
 
 /**
- * Get aggregate report counts grouped by status.
  * @route GET /api/reports/stats
  * @returns 200 with { pending, dismissed, resolved } counts
  */

@@ -7,7 +7,7 @@ import { sendResponse } from '../utilities/response.js';
 /**
  * Get trending hashtags ranked by recent activity.
  * @route GET /api/tags/trending
- * @returns 200 with array of trending tags (max 20, empty list if no activity)
+ * @returns 200 with array of trending tags (at most 50, empty list if no activity)
  */
 const trending = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -20,9 +20,9 @@ const trending = async (req: ICustomRequest, res: Response, next: NextFunction) 
 };
 
 /**
- * Search tags by name using trigram similarity.
- * @route GET /api/tags/search?q=...
- * @returns 200 with array of matching tags (max 20)
+ * Matches `q` against tag names by trigram similarity.
+ * @route GET /api/tags/search
+ * @returns 200 with array of matching tags (at most 50)
  */
 const search = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {

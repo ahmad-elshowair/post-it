@@ -21,12 +21,18 @@ import {
 } from '../utilities/tokens.js';
 import { auth_model, refresh_token_model, user_model } from './factory.js';
 
+// ───── REGISTRATION & LOGIN ──────────────────────────────
+
+/**
+ * Creates the user and a session: sets the tokens in HttpOnly cookies and stores the refresh
+ * token.
+ * @route POST /api/auth/register
+ * @returns 201 with the user and the fingerprint
+ */
 const register = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    // Generate a fingerprint for additional security
     const fingerprint = generateFingerprint();
     const hashedFingerprint = hashFingerprint(fingerprint);
-    // Register the user.
     const user = await auth_model.register(req.body);
 
     const payload: IUserPayload = {
@@ -35,30 +41,24 @@ const register = async (req: Request, res: Response, next: NextFunction) => {
       fingerprint: hashedFingerprint,
     };
 
-    // Generate access token - short lived (15 minutes)
     const access_token = generateToken(
       payload,
       config.jwt_access_secret,
       config.access_token_expiry,
     );
 
-    // Generate refresh token - long lived (7 days)
     const refresh_token = generateToken(
       payload,
       config.jwt_refresh_secret,
       config.refresh_token_expiry,
     );
 
-    // calculate the expiration date
     const expiresAt = calculateExpirationDate(config.refresh_token_expiry);
 
-    // Create refresh token
     await refresh_token_model.createToken(user.user_id!, hashedFingerprint, expiresAt);
 
-    // Set tokens in HttpOnly cookies
     setTokensInCookies(res, access_token, refresh_token, fingerprint);
 
-    // Return minimal user info to client
     return sendResponse.success(
       res,
       {
@@ -85,48 +85,44 @@ const register = async (req: Request, res: Response, next: NextFunction) => {
   }
 };
 
+/**
+ * Sets the tokens in HttpOnly cookies and stores a refresh token, after revoking every
+ * refresh token the user had.
+ * @route POST /api/auth/login
+ * @returns 200 with the user and the fingerprint
+ */
 const login = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { email, password } = req.body;
     const user = await auth_model.login(email, password);
 
-    // Generate a fingerprint for additional security
     const fingerprint = generateFingerprint();
     const hashedFingerprint = hashFingerprint(fingerprint);
 
-    // Create payload with minimal required data and fingerprint
     const payload: IUserPayload = {
       id: user.user_id,
       is_admin: user.is_admin,
       fingerprint: hashedFingerprint,
     };
 
-    // Generate access token - short lived (15 minutes)
     const access_token = generateToken(
       payload,
       config.jwt_access_secret,
       config.access_token_expiry,
     );
-    // Generate refresh token - long lived (7 days)
     const refresh_token = generateToken(
       payload,
       config.jwt_refresh_secret,
       config.refresh_token_expiry,
     );
 
-    // Calculate token expiration date (7 days from now)
     const expiresAt = calculateExpirationDate(config.refresh_token_expiry);
 
-    // Revoke any existing refresh tokens for this user
     await refresh_token_model.revokeAllUserTokens(user.user_id!);
 
-    // Create new refresh token
     await refresh_token_model.createToken(user.user_id!, hashedFingerprint, expiresAt);
 
-    // Set tokens in HttpOnly cookies
     setTokensInCookies(res, access_token, refresh_token, fingerprint);
-
-    // Return minimal user info to client
 
     return sendResponse.success(
       res,
@@ -157,6 +153,14 @@ const login = async (req: Request, res: Response, next: NextFunction) => {
   }
 };
 
+// ───── LOGOUT, TOKEN REFRESH & AUTH STATUS ──────────────────────────────
+
+/**
+ * Revokes every refresh token of the user and clears the auth cookies; a failed revocation
+ * or online-status update is logged, not reported.
+ * @route POST /api/auth/logout
+ * @returns 200 on logout, 401 if unauthenticated
+ */
 const logout = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
     const userId = req.user?.id;
@@ -185,6 +189,13 @@ const logout = async (req: ICustomRequest, res: Response, next: NextFunction) =>
   }
 };
 
+/**
+ * Rotates the refresh token and sets the new tokens in HttpOnly cookies.
+ * @route POST /api/auth/refresh-token
+ * @returns 200 with `authenticated: true` and the user; 401 when the refresh token or the fingerprint is
+ *   missing or invalid, or when the user no longer exists; 403 for a fingerprint mismatch or a refresh
+ *   token that is revoked or expired
+ */
 const refreshToken = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const tokeValidationResult = validateAuthToken(req);
@@ -219,6 +230,14 @@ const refreshToken = async (req: Request, res: Response, next: NextFunction) => 
   }
 };
 
+/**
+ * Answers the authentication status and, like the refresh endpoint, rotates the refresh token and
+ * sets the new tokens in HttpOnly cookies.
+ * @route GET /api/auth/is-authenticated
+ * @returns 200 with `authenticated: true` and the user; 401 when the refresh token or the fingerprint is
+ *   missing or invalid, or when the user no longer exists; 403 for a fingerprint mismatch or a refresh
+ *   token that is revoked or expired
+ */
 const checkAuthStatus = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
     const tokenValidationResult = validateAuthToken(req);

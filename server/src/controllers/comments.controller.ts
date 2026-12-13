@@ -7,6 +7,12 @@ import { sendResponse } from '../utilities/response.js';
 
 const comment_model = new CommentModel();
 
+// ───── COMMENT CREATE, UPDATE & DELETE ──────────────────────────────
+
+/**
+ * @route POST /api/comments/create
+ * @returns 201 with the created comment, 401 if unauthenticated
+ */
 const createComment = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
     const user_id = req.user?.id;
@@ -29,6 +35,10 @@ const createComment = async (req: ICustomRequest, res: Response, next: NextFunct
   }
 };
 
+/**
+ * @route PUT /api/comments/update/:comment_id
+ * @returns 200 with the updated comment, 401 if unauthenticated
+ */
 const updateComment = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
     const user_id = req.user?.id;
@@ -53,6 +63,10 @@ const updateComment = async (req: ICustomRequest, res: Response, next: NextFunct
   }
 };
 
+/**
+ * @route DELETE /api/comments/delete/:comment_id
+ * @returns 200 with a confirmation message, 401 if unauthenticated
+ */
 const deleteComment = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
     const user_id = req.user?.id;
@@ -77,6 +91,12 @@ const deleteComment = async (req: ICustomRequest, res: Response, next: NextFunct
   }
 };
 
+// ───── COMMENT RETRIEVAL ──────────────────────────────
+
+/**
+ * @route GET /api/posts/:post_id/comments
+ * @returns 200 with the post's comments and their replies
+ */
 const getCommentsByPostId = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const post_id = req.params.post_id;
@@ -101,6 +121,10 @@ const getCommentsByPostId = async (req: Request, res: Response, next: NextFuncti
   }
 };
 
+/**
+ * @route GET /api/comments/:comment_id/replies
+ * @returns 200 with the comment's replies
+ */
 const getRepliesByCommentId = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const comment_id = req.params.comment_id;

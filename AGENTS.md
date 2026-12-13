@@ -89,6 +89,7 @@ A comment says what the code cannot. It never repeats what a name, a type or a s
 - **Fix the code instead**: when a name or a structure needs a comment to be understood, rename or restructure it
 - **Doc comment or line comment**: `/** */` is for what other modules call (a function, a method, a middleware); `//` is for what happens inside a function and for what a module keeps to itself
 - **Requirement tags**: `FR-0xx` only on a comment that states the rule the code implements, never as decoration on a section label
+- **A repeated ID names its spec**: when an ID exists in more than one spec, the tag names the spec that defines it, as `FR-007 (spec 001)`: the spec whose rule the words beside the tag state
 - **Before proposing a commit**: read every new file for comments that break these rules
 
 ### General Rules
