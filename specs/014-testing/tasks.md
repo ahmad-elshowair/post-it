@@ -104,7 +104,7 @@ The four commands run from `server/`. A phase passes only when all four exit 0 a
 ### Verification
 
 - [X] T021 [US1] Gate A1: take the development database's transaction count (quickstart section 3), run the gate, and confirm that it exits 0 with `src/test/suite.test.ts` as the only test file. Then run quickstart 4.3 (every refusal, including the two on the scratch database), 4.4 (the shell cannot change the verdict), 4.5 (the suite passes without `server/.env`), 4.6 (all eight fail-closed cases, then delete `src/services/zz-temporary.test.ts`) and 12.6 (`pnpm run migrate:test` refuses each misuse); after every `[snapshot]` scenario the count is unchanged. Finish with 4.8 by hand: `pnpm dev` starts, `GET /` answers `Hello World!`, the log shows `Server is running on <BASE_URL>:<PORT>`, and Ctrl+C ends the process (FR-002, FR-005, FR-006 to FR-011, FR-026, FR-029, FR-039)
-- [ ] T022 [US2] Fault check, after the second Phase A1 commit: apply fault 5 of quickstart section 11 (delete the guard call in `src/database/pool.ts`), run `pnpm test`, and expect non-zero with `src/test/suite.test.ts` in the failure list; revert with `git restore src/database/pool.ts`, run again, and expect 0 (FR-011, SC-008)
+- [X] T022 [US2] Fault check, after the second Phase A1 commit: apply fault 5 of quickstart section 11 (delete the guard call in `src/database/pool.ts`), run `pnpm test`, and expect non-zero with `src/test/suite.test.ts` in the failure list; revert with `git restore src/database/pool.ts`, run again, and expect 0 (FR-011, SC-008)
 
 **Checkpoint**: `pnpm test` exists, runs one pass, and fails closed. The development database is out of reach of the suite and of `pnpm run migrate:test`, by four independent parts. No coverage area has been started.
 
