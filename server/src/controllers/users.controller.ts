@@ -64,7 +64,7 @@ const getUserById = async (req: Request, res: Response, next: NextFunction) => {
 /**
  * Update the profile information for a specific user.
  * @route PUT /api/users/update/:user_id
- * @returns 200 with the updated user profile, or 401/403 on error
+ * @returns 200 with the updated user profile, or 401/403/404 on error
  */
 const update = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -90,7 +90,7 @@ const update = async (req: ICustomRequest, res: Response, next: NextFunction) =>
 /**
  * Delete a user by their ID.
  * @route DELETE /api/users/delete/:user_id
- * @returns 200 on successful deletion, or 401/403 on error
+ * @returns 200 on successful deletion, or 401/403/404 on error
  */
 const deleteUser = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
