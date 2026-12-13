@@ -35,7 +35,7 @@ TEST_PG_USER=<your local role>
 TEST_PG_PASSWORD=<your local password>
 TEST_PG_DATABASE=post_it_test
 PORT=4000
-BASE_URL=http://localhost:4000
+BASE_URL=http://localhost:
 CLIENT_URL_DEV=http://localhost:5173
 CLIENT_URL_PROD=http://localhost:4173
 JWT_ACCESS_SECRET=<throwaway string>
@@ -74,10 +74,12 @@ The count below is the number of transactions the development database has commi
 
 ```bash
 # <dev-db> is the value of PG_DATABASE in server/.env
-psql -d postgres -Atc "SELECT xact_commit + xact_rollback FROM pg_stat_database WHERE datname = '<dev-db>'"
+psql -d postgres -Atc "SELECT xact_commit + xact_rollback, sessions FROM pg_stat_database WHERE datname = '<dev-db>'"
 ```
 
 Take it before and after every scenario marked **[snapshot]** in this guide. The two numbers must be equal. Every path in this design that could reach the development database would run at least one statement there, and each statement is a transaction, so an unchanged count means none did. A connection that opened and ran nothing would not show in it; no such path exists.
+
+The count rises by two a minute by itself: autovacuum sends a worker to every database once per minute, and it commits twice without writing a row. Take the two readings within a minute of each other. `sessions` is the number of connections the database has had; the worker is not a connection, so it must be equal as well, and any other change in either number is a failure.
 
 For SC-003 the count must also be unchanged after every misconfiguration in 4.3 and 12.6.
 
@@ -146,7 +148,7 @@ sed -i '' 's/^TEST_PG_DATABASE=.*/TEST_PG_DATABASE=post_it_scratch_test/' .env.t
 pnpm test      # non-zero: ends with "fix: pnpm run migrate:test", because nothing is migrated yet
 pnpm run migrate:test
 pnpm test      # passes against the scratch database
-psql -d post_it_scratch_test -c "INSERT INTO migrations (name) VALUES ('/29990101000000-not-a-real-migration')"
+psql -d post_it_scratch_test -c "INSERT INTO migrations (name, run_on) VALUES ('/29990101000000-not-a-real-migration', now())"
 pnpm test      # non-zero: ends with "Rebuild it: dropdb post_it_test && createdb post_it_test && pnpm run migrate:test"
 
 mv .env.test.bak .env.test
@@ -166,11 +168,12 @@ PG_DATABASE=post_it_decoy PG_HOST=127.0.0.1 pnpm test
 
 Each exits 0 with the same test counts as 4.1 **[snapshot for the last line]**. The command sets `NODE_ENV=test` itself (FR-007), reads `TEST_PG_*` only, and the three `TZ` values are the two time-zone settings FR-035 asks for and one more.
 
-The database server's own zone is forced on every connection. To see that it cannot reach a test, change the default zone of the test database alone, run, and reset it:
+The database server's own zone is forced on every connection. To see that it cannot reach a test, change the default zone of the test database alone, run, and reset it. Set the one of `Asia/Ho_Chi_Minh` and `America/New_York` that the first line did not print, because a zone equal to the default changes nothing and the run would prove nothing:
 
 ```bash
-psql -d post_it_test -c "ALTER DATABASE post_it_test SET timezone TO 'Asia/Ho_Chi_Minh'"
-psql -d post_it_test -Atc "SHOW timezone"      # Asia/Ho_Chi_Minh
+psql -d post_it_test -Atc "SHOW timezone"      # the zone the test database has today
+psql -d post_it_test -c "ALTER DATABASE post_it_test SET timezone TO '<the other zone>'"
+psql -d post_it_test -Atc "SHOW timezone"      # <the other zone>
 pnpm test                                       # exit 0, same counts
 psql -d post_it_test -c "ALTER DATABASE post_it_test RESET timezone"
 ```
@@ -198,11 +201,11 @@ describe('temporary', () => {
 
 | Variant | Expected from `pnpm test` |
 |---|---|
-| The file above | Non-zero. Two lines name the file and each test |
+| The file above | Non-zero. Three lines name the file: the module, which did not finish (`state: skipped`), and each test |
 | `it.only('is focused', () => {})` | Non-zero. `[Vitest] Unexpected .only modifier. Remove it or pass --allowOnly argument to bypass this error` |
 | `it('fails on purpose', () => { expect(1).toBe(2); })` | Non-zero. The output names the file, the test and the assertion, `expected 1 to be 2` |
 | A test that calls `ctx.skip()` while running | Non-zero. The test is named |
-| No temporary file, `pnpm test -- zz-nothing-here` | `No test files found, exiting with code 1` |
+| No temporary file, `pnpm test zz-nothing-here` | `No test files found, exiting with code 1` |
 | The file renamed `zz-temporary.spec.ts` | Non-zero. A suite setup test names the file: only `*.test.ts` is collected |
 | The file emptied down to `import pool from '../database/pool.js';` and one passing test | Non-zero. A suite setup test names the file: only a model or API test may import the pool |
 | In `src/test/setup.ts`, the `vi.mock` factory of the Redis module returns a copy of the fake client (`{ ...fakeClient }`) | Non-zero. The suite setup test that compares the Redis module with the fake object fails. Put the factory back |
@@ -224,7 +227,7 @@ pnpm dev
 curl -s "http://localhost:<PORT>/"      # Hello World!
 ```
 
-The log shows `Server is running on <BASE_URL>:<PORT>`. Ctrl+C ends the process. This needs `server/.env`; lines about Redis are expected when it is not running.
+The log shows `Server is running on <BASE_URL><PORT>`; the colon before the port is part of `BASE_URL`. Ctrl+C ends the process. This needs `server/.env`; lines about Redis are expected when it is not running.
 
 ## 5. Gate B: shares (Area 1 of FR-045)
 
@@ -300,7 +303,7 @@ The tasks spec 011 left open are closed here: T026, T027, T028 and T033. T033 wa
 | `src/models/message.send.test.ts`, `message.conversations.test.ts`, `message.history.test.ts`, `message.read.test.ts`, `message.delete.test.ts`, `message.requests.test.ts`, `message.blocks.test.ts`, `message.deletedUser.test.ts` | FR-023 |
 | `src/controllers/message.api.test.ts` | FR-031 |
 
-3. No outbound request (FR-015): turn the computer's network off, run `pnpm test -- src/controllers/message.api.test.ts`, then turn it back on. Exit 0.
+3. No outbound request (FR-015): turn the computer's network off, run `pnpm test src/controllers/message.api.test.ts`, then turn it back on. Exit 0.
 4. The digest of `server/storage` in 4.7 is unchanged (FR-014).
 
 The manual gate checks spec 012 left are closed here: T027, T035 and T039, and the account-deletion check. T040 is a benchmark and stays manual.
@@ -380,12 +383,12 @@ With each temporary variant of 4.6 in place, and with `.env.test` renamed away f
 for i in {1..10}; do pnpm test > /dev/null 2>&1; echo $?; done | sort | uniq -c
 ```
 
-One line only, and it is `10 <non-zero>`. The cases are: one failing test, one skipped test, a broken setup, and no tests (`pnpm test -- zz-nothing-here`).
+One line only, and it is `10 <non-zero>`. The cases are: one failing test, one skipped test, a broken setup, and no tests (`pnpm test zz-nothing-here`).
 
 ### 12.3 Every file passes alone
 
 ```bash
-for f in $(git ls-files -co --exclude-standard -- ':(glob)src/**/*.test.ts'); do pnpm test -- "$f" > /dev/null 2>&1 || echo "FAILED alone: $f"; done; echo "done"
+for f in $(git ls-files -co --exclude-standard -- ':(glob)src/**/*.test.ts'); do pnpm test "$f" > /dev/null 2>&1 || echo "FAILED alone: $f"; done; echo "done"
 ```
 
 Only `done` is printed.
@@ -393,10 +396,10 @@ Only `done` is printed.
 ### 12.4 Random order
 
 ```bash
-pnpm test -- --sequence.shuffle --sequence.seed=1
-pnpm test -- --sequence.shuffle --sequence.seed=2
-pnpm test -- --sequence.shuffle --sequence.seed=3
-pnpm test -- --sequence.shuffle
+pnpm test --sequence.shuffle --sequence.seed=1
+pnpm test --sequence.shuffle --sequence.seed=2
+pnpm test --sequence.shuffle --sequence.seed=3
+pnpm test --sequence.shuffle
 ```
 
 Each exits 0 with the counts of 12.1. The output shows `Running tests with seed "<n>"`. Shuffling changes the order of files inside a project and of tests inside a file; the projects keep their order, so no model file and no API file ever overlap.
@@ -405,7 +408,7 @@ Each exits 0 with the counts of 12.1. The output shows `Running tests with seed 
 
 ```bash
 time pnpm test
-time pnpm test -- --project unit
+time pnpm test --project unit
 ```
 
 The first is at most 60 seconds end to end, the second at most 5 seconds, on the reference machine: Node 24, local PostgreSQL, no Docker.

@@ -91,8 +91,8 @@ server/
 ├── eslint.config.js                     # MODIFY (A1): its `files` pattern also covers vitest.config.ts
 ├── TESTING.md                           # NEW (G): the test guide (FR-040)
 └── src/
-    ├── app.ts                           # NEW (A1): the Express application, `export default app` (src/index.ts:1-110 moved)
-    ├── index.ts                         # MODIFY (A1): scheduled jobs, listen, graceful shutdown, signals (today :112-168)
+    ├── app.ts                           # NEW (A1): the Express application, `export default app` (src/index.ts:1-110 moved, line 20 excepted)
+    ├── index.ts                         # MODIFY (A1): scheduled jobs, listen, graceful shutdown, signals (today :20 and :112-168)
     ├── configs/config.ts                # MODIFY (A1): pg_* from TEST_PG_* when node_env is 'test'
     ├── database/pool.ts                 # MODIFY (A1): asserts the _test suffix before `new Pool` in test mode
     ├── middlewares/rateLimiter.ts       # MODIFY (A1): createRateLimiter(buildOptions); pass-through in test mode
@@ -174,7 +174,7 @@ These are the only production files this spec touches. Every row except the last
 
 | # | File | Change | Behavior outside test mode |
 |---|---|---|---|
-| 1 | `src/app.ts` (new), `src/index.ts` | `src/index.ts:1-110` move to `src/app.ts`, which ends with `export default app`. `index.ts` keeps the two scheduled-job calls, `app.listen`, the graceful shutdown and the two signal handlers, in the same order. Both files sit in `src/`, so the `__dirname` static path is unchanged | Unchanged. Checked by hand at Gate A1 (quickstart 4.8) |
+| 1 | `src/app.ts` (new), `src/index.ts` | `src/index.ts:1-110` move to `src/app.ts`, which ends with `export default app`. Line 20, `const port`, stays behind: `app.listen` is its only reader. `index.ts` keeps that line, the two scheduled-job calls, `app.listen`, the graceful shutdown and the two signal handlers, in the same order. Both files sit in `src/`, so the `__dirname` static path is unchanged | Unchanged. Checked by hand at Gate A1 (quickstart 4.8) |
 | 2 | `src/configs/config.ts` | The five `pg_*` values come from `TEST_PG_*` when `node_env === 'test'` | Unchanged: byte-for-byte the same values |
 | 3 | `src/database/pool.ts` | Before `new Pool`, calls `assertTestDatabaseName(config.pg_database)` when `node_env === 'test'`. The pool connects lazily, so the throw precedes any connection | Unchanged |
 | 4 | `src/middlewares/rateLimiter.ts` | `createRateLimiter(buildOptions)` returns a pass-through under `node_env === 'test'` and `rateLimit(buildOptions())` otherwise. Taking a function keeps the `RedisStore` from being built in test mode | Unchanged, same six limiters (FR-029) |

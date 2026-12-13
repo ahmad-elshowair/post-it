@@ -7,7 +7,7 @@ These are the interfaces the suite is built on and the only ones new tests shoul
 ## 1. Conventions
 
 - Test code imports `describe`, `it`, `expect`, `vi` and the hooks from `vitest` explicitly. No `globals` option is set.
-- A shared type used by two or more test modules lives in `src/test/types.ts` with the project's `T` prefix, so production `src/types/` stays free of test code. A type used by one file stays local to it.
+- A shared type used by two or more test modules lives in `src/test/types.ts` with the project's `T` prefix, so production `src/types/` stays free of test code. A type used by one file stays local to it. The shared types today are `TTestDatabaseSettings`, `TPreflightProblem`, `TCoverageLayer` and `TMeasuredSet`.
 - No `any`. Unused parameters take a leading underscore.
 - Every value a test sends to PostgreSQL is a bound parameter. The only identifiers composed into SQL are names written in the test code, or names read from the catalog and quoted (FR-039).
 - The application's models are driven through the singletons in `src/controllers/factory.ts`, the same objects the controllers use.
@@ -29,13 +29,7 @@ These are the interfaces the suite is built on and the only ones new tests shoul
 ## 3. Environment: `src/test/env.ts`
 
 ```ts
-export type TTestDatabaseSettings = {
-  host: string;
-  port: number;
-  user: string;
-  password: string;
-  database: string;
-};
+import type { TTestDatabaseSettings } from './types.js';
 
 export const TEST_ENV_FILE: string;            // '.env.test'
 export const TEST_DATABASE_VARIABLES: readonly string[];    // the five TEST_PG_*
@@ -48,7 +42,8 @@ export function loadTestEnvironment(): TTestDatabaseSettings;
 ## 4. Preflight: `src/test/preflight.ts`
 
 ```ts
-export type TPreflightProblem = { message: string; fixCommand: string };
+import type { TPreflightProblem, TTestDatabaseSettings } from './types.js';
+
 export class PreflightError extends Error {}
 
 export function listCommittedMigrations(migrationsDir: string): string[];
@@ -183,8 +178,7 @@ export function findUnexecutedTests(testModules: Iterable<TestModule>): string[]
 export const failClosedReporter: Reporter;
 
 // src/test/coverageSets.ts
-export type TCoverageLayer = 'utilities' | 'models' | 'controllers';
-export type TMeasuredSet = { layer: TCoverageLayer; files: readonly string[]; threshold: number };
+import type { TMeasuredSet } from './types.js';
 export const MEASURED_SETS: readonly TMeasuredSet[];
 export const COVERAGE_THRESHOLDS: CoverageThresholds;
 export function findMissingMeasuredFiles(root: string): string[];
@@ -203,5 +197,5 @@ export default testConfig;   // the `test` object of vitest.config.ts: four proj
 | Module | Shape | Promise |
 |---|---|---|
 | `globalSetup.ts` | default export, Vitest's global setup signature | Runs once per run in the main process: `loadTestEnvironment()`, `checkTestDatabase()`, create the per-run media folder with `fs.mkdtemp(path.join(os.tmpdir(), 'post-it-test-'))`, set `DM_STORAGE_DIR` to it, `provide('mediaDir', folder)`. Returns the teardown that removes the folder. On a `PreflightError` it prints the problem block and rethrows, so no test is loaded |
-| `setup.ts` | side effects only | Runs before every test file in a worker: `loadTestEnvironment()`; re-assign `TZ=UTC` and `DM_STORAGE_DIR`; register the two module fakes with `vi.mock`, the Redis factory returning the fake module's own exports and never a copy of its client; `beforeEach` → `redisFake.reset()` and reset the link-preview fake |
+| `setup.ts` | side effects only | Runs before every test file in a worker: `loadTestEnvironment()`; re-assign `TZ=UTC` and `DM_STORAGE_DIR`; register the two module fakes with `vi.mock`, the Redis factory returning the fake module's own exports and never a copy of its client; import `../database/redis.js` once after the two `vi.mock` calls, which settles every importer on the one instance of the fake that `beforeEach` resets, also across `vi.resetModules()`; `beforeEach` → `redisFake.reset()` and reset the link-preview fake |
 | `migrateTestDatabase.ts` | run with `tsx` | `loadTestEnvironment()`, then one refusal before anything starts: `DATABASE_URL` must have no value in the script's environment and no entry in `server/.env`, because db-migrate gives it priority over every environment of `database.json`. Then start `db-migrate up -e test` with an environment built from the loaded variables and without `DATABASE_URL`, then `checkTestDatabase()`. Exit code 0 only when the database is ready |

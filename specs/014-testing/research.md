@@ -176,7 +176,7 @@ So a value read from a `timestamp` column moves with the Node zone and not with 
 
 ## 9. Separating the application from the entry point
 
-**Decision.** `src/index.ts:1-110` becomes `src/app.ts`, ending with `export default app`. `src/index.ts` keeps `scheduledTokenCleanup()` and `scheduledLinkPreviewEviction()` (`:113-114`), `app.listen` (`:116-118`) and the graceful shutdown with its two signal handlers (`:120-168`), in that order. Nothing moves between the two files and nothing is rewritten.
+**Decision.** `src/index.ts:1-110` becomes `src/app.ts`, ending with `export default app`. Line 20, `const port`, stays in `src/index.ts`: `app.listen` (`:116-118`) is its only reader, so moved it would be a dead variable, and read from `app.ts` it would need a rewritten line. `src/index.ts` keeps that line, `scheduledTokenCleanup()` and `scheduledLinkPreviewEviction()` (`:113-114`), `app.listen` (`:116-118`) and the graceful shutdown with its two signal handlers (`:120-168`), in that order. Nothing moves between the two files and nothing is rewritten.
 
 **Rationale.** FR-026 and FR-003: importing the application in a test must open no listener, start no job and register no process handler. The scheduled tasks create cron entries at call time (`utilities/scheduledTasks.ts:9-44`), so keeping the calls in the entry file is what keeps them out of tests. The static-image path uses `__dirname` (`index.ts:16-22`); both files sit in `src/`, so the path is unchanged.
 
