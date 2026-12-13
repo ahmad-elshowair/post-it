@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { trending, search, postsByTag } from '../../controllers/tagController.js';
+import { trending, search, postsByTag } from '../../controllers/tag.controller.js';
 import { validationMiddleware } from '../../middlewares/validation.js';
 import { tagSearchLimiter } from '../../middlewares/rateLimiter.js';
 import {
