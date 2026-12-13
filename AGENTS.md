@@ -53,12 +53,12 @@ tests/
 
 ### JSDoc / Documentation Rules (Server)
 
-- **No redundant function names**: Don't repeat the function name as the first line — start directly with the description
+- **No redundant function names**: Don't repeat the function name as the first line — start directly with the description. When the name already says everything, the block holds the tags alone
 - **No explicit `@description` tag**: The first untagged paragraph is implicitly the description
 - **No type annotations in `@param`**: TypeScript already enforces types. Use `@param req - context` not `@param {Request} req`. Only include `@param` when adding context beyond what the type conveys
 - **Always include `@route`**: Document the HTTP method and path (e.g., `@route POST /api/auth/login`)
 - **Document return values and side effects**: Include `@returns` with status codes and note side effects (cookie setting, token revocation, etc.)
-- **Keep descriptions imperative and concise**: "Register a new user" not "This function registers a new user"
+- **Keep descriptions imperative and concise, and write one only where it says what the name and the route do not**: "Set the tokens in HttpOnly cookies" not "This function registers a new user"
 
 **Apply to**: controllers, middleware, models, utilities
 

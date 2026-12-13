@@ -21,17 +21,18 @@ import uploadRouter from './apis/upload.routes.js';
 import users from './apis/users.routes.js';
 const routes: Router = Router();
 
-// Strict limiter on credential endpoints (brute-force protection)
+// ───── RATE LIMITERS ──────────────────────────────
+
 routes.use('/auth/login', loginLimiter);
 routes.use('/auth/register', registerLimiter);
 
-// Dedicated refresh limiter keyed by cookie hash
 routes.use('/auth/refresh-token', refreshLimiter);
 
-// Global limiter for everything
 routes.use(globalLimiter);
 
-// Route groups (logout and is-authenticated fall under global limiter only)
+// ───── ROUTES ──────────────────────────────
+
+// Logout and is-authenticated fall under the global limiter only
 routes.use('/auth', authentication);
 routes.use('/audit', audit);
 routes.use('/users', users);

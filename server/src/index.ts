@@ -5,9 +5,10 @@ import redisClient from './database/redis.js';
 import { scheduledLinkPreviewEviction, scheduledTokenCleanup } from './utilities/scheduledTasks.js';
 import { shutdownController } from './utilities/shutdown.js';
 
+// ───── STARTUP ──────────────────────────────
+
 const port: number = config.port;
 
-// Start the scheduled token cleanup and link preview LRU eviction
 scheduledTokenCleanup();
 scheduledLinkPreviewEviction();
 

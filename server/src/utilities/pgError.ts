@@ -29,11 +29,9 @@ const PG_CODE_PATTERN = /^[0-9A-Z]{5}$/;
 
 // ───── CLASSIFIER ──────────────────────────────
 
-/**
- * Walk the `.cause` chain (up to 5 levels) to find an error with a `.code`
- * property matching a PostgreSQL SQLSTATE pattern. Returns the first matching
- * error, or the top-level error if no cause chain match is found.
- */
+// Walk the `.cause` chain (up to 5 levels) to find an error with a `.code`
+// property matching a PostgreSQL SQLSTATE pattern. Returns the first matching
+// error, or the top-level error if no cause chain match is found.
 function findPgError(error: Error): Error & { code?: string } {
   let current: unknown = error;
   let depth = 0;

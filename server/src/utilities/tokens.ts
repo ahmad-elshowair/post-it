@@ -4,9 +4,9 @@ import jwt, { JwtPayload, Secret, SignOptions } from 'jsonwebtoken';
 import config from '../configs/config.js';
 import { IUserPayload } from '../interfaces/IUserPayload.js';
 
-// Parse a duration string (like "7d", "15m") to milliseconds
+// ───── EXPIRATION ──────────────────────────────
+
 export const getDurationInMs = (duration: string): number => {
-  // Validate duration format
   if (!/^[0-9]+[smhd]$/.test(duration)) {
     throw new Error('Invalid duration format. Must be a number followed by s, m, h, or d');
   }
@@ -28,11 +28,12 @@ export const getDurationInMs = (duration: string): number => {
   }
 };
 
-// Calculate token expiration date from duration string
 export const calculateExpirationDate = (duration: string): Date => {
   const durationMs = getDurationInMs(duration);
   return new Date(Date.now() + durationMs);
 };
+
+// ───── FINGERPRINT ──────────────────────────────
 
 export const generateFingerprint = () => {
   return crypto.randomUUID();
@@ -40,6 +41,8 @@ export const generateFingerprint = () => {
 export const hashFingerprint = (fingerprint: string) => {
   return crypto.createHash('sha256').update(fingerprint).digest('hex');
 };
+
+// ───── TOKEN AND CSRF ──────────────────────────────
 
 export const generateToken = (
   payload: IUserPayload,
@@ -57,6 +60,8 @@ export const generateToken = (
 const generateCSRF = (): string => {
   return crypto.randomBytes(32).toString('hex');
 };
+
+// ───── COOKIES ──────────────────────────────
 
 export const setTokensInCookies = (
   res: Response,
@@ -78,19 +83,16 @@ export const setTokensInCookies = (
   const fingerprintName = isProduction ? '__Host-x-fingerprint' : 'x-fingerprint';
   const csrfTokenName = isProduction ? '__Secure-csrf_token' : 'csrf_token';
 
-  // SET THE ACCESS TOKEN IN COOKIES.
   res.cookie(accessTokenName, access_token, {
     ...cookieConfigs,
     maxAge: getDurationInMs(config.access_token_expiry),
   });
 
-  // SET THE REFRESH TOKEN IN COOKIES.
   res.cookie(refreshTokenName, refresh_token, {
     ...cookieConfigs,
     maxAge: getDurationInMs(config.refresh_token_expiry),
   });
 
-  // SET THE FINGERPRINT IN COOKIES.
   if (fingerprint) {
     res.cookie(fingerprintName, fingerprint, {
       ...cookieConfigs,
@@ -98,7 +100,6 @@ export const setTokensInCookies = (
     });
   }
 
-  // SET THE CSRF TOKEN IN COOKIES AND RESPONSE HEADER.
   if (config.csrf_protection_enabled) {
     const csrf_token = generateCSRF();
     res.cookie(csrfTokenName, csrf_token, {
@@ -119,11 +120,9 @@ export const clearAuthCookies = (res: Response) => {
     path: '/',
   };
 
-  // CLEAR COOKIES BASE ON ENVIRONMENT.
   if (config.node_env === 'development') {
     res.clearCookie('access_token', { ...cookiesOptions });
     res.clearCookie('refresh_token', { ...cookiesOptions });
-    // Clear CSRF token if it exists
     if (config.csrf_protection_enabled) {
       res.clearCookie('csrf_token', { ...cookiesOptions });
     }
@@ -140,7 +139,6 @@ export const clearAuthCookies = (res: Response) => {
       secure: true,
       path: '/',
     });
-    // Clear CSRF token if it exists
     if (config.csrf_protection_enabled) {
       res.clearCookie('__Secure-csrf_token', {
         ...cookiesOptions,
@@ -153,11 +151,12 @@ export const clearAuthCookies = (res: Response) => {
   }
 };
 
+// ───── VERIFICATION ──────────────────────────────
+
 export const verifyAccessToken = (token: string): IUserPayload | null => {
   try {
     const decoded = jwt.verify(token, config.jwt_access_secret) as JwtPayload;
 
-    // ADDITIONAL VALIDATION CHECKS.
     if (!decoded.id || !decoded.fingerprint) {
       console.warn('Token missing required fields!');
       return null;
@@ -182,7 +181,6 @@ export const verifyRefreshToken = (token: string): IUserPayload | null => {
   try {
     const decoded = jwt.verify(token, config.jwt_refresh_secret) as JwtPayload;
 
-    // ADDITIONAL VALIDATION CHECKS.
     if (!decoded.id || !decoded.fingerprint) {
       console.warn('Token missing required fields!');
       return null;

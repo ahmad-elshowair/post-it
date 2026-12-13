@@ -121,8 +121,7 @@ export class LocalDiskMediaStorage implements IMediaStorage {
   }
 
   /**
-   * Delete a stored media file idempotently after strict path validation.
-   * Ignores `ENOENT`; rethrows unexpected filesystem errors.
+   * Idempotent: an absent file is not an error. Unexpected filesystem errors are rethrown.
    *
    * @throws AppError (400) on invalid namespace, filename, or path traversal attempt
    */
