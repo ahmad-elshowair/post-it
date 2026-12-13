@@ -38,6 +38,7 @@ tests/
 - Prettier config (both client & server): `{ "semi": true, "singleQuote": true, "tabWidth": 2, "trailingComma": "all", "printWidth": 100 }`
 - ESLint: `eslint-config-prettier` is enabled in both client and server
 - Always run `pnpm run lint` and `pnpm run prettier:check` before committing
+- Commit messages follow the constitution's "Message style" (v1.6.0): a short Conventional Commits subject in the imperative mood, a blank line, then bullets that are concise, direct and short and do not restate the diff
 
 ### Error Handling Rules
 
