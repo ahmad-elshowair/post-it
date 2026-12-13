@@ -1,11 +1,9 @@
 import { TUser } from '../types/users.js';
 import passwords from './passwords.js';
 
-/**
- * Allowed fields that can be updated via the user update endpoint.
- * This prevents mass-assignment attacks where a malicious user
- * could inject fields like `is_online`, `number_of_followers`, etc.
- */
+// Allowed fields that can be updated via the user update endpoint.
+// This prevents mass-assignment attacks where a malicious user
+// could inject fields like `is_online`, `number_of_followers`, etc.
 export const ALLOWED_UPDATE_FIELDS: Set<string> = new Set([
   'first_name',
   'last_name',
@@ -29,7 +27,6 @@ export const buildUpdateQuery = (
   let index = 1;
 
   for (const [key, value] of Object.entries(updates)) {
-    // Skip fields that are not in the allowlist
     if (!ALLOWED_UPDATE_FIELDS.has(key)) {
       continue;
     }

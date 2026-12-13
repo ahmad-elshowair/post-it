@@ -1,21 +1,18 @@
 import redisClient from '../database/redis.js';
 
+// ───── CONSTANTS ──────────────────────────────
+
 const PERMISSION_TTL_SECONDS = 300;
 const KEY_PREFIX = 'rbac:perms:';
 
+// ───── CACHE ──────────────────────────────
+
 class PermissionCache {
-  /**
-   * Build the Redis key for a user's permission set.
-   * @param userId - the user UUID
-   * @returns the cache key
-   */
   private buildKey(userId: string): string {
     return `${KEY_PREFIX}${userId}`;
   }
 
   /**
-   * Retrieve cached permission names for a user.
-   * @param userId - the user UUID
    * @returns permission names if cached, or null on cache miss
    */
   async get(userId: string): Promise<string[] | null> {
@@ -31,11 +28,6 @@ class PermissionCache {
     }
   }
 
-  /**
-   * Store a user's permission names in Redis with TTL.
-   * @param userId - the user UUID
-   * @param permissions - the effective permission set to cache
-   */
   async set(userId: string, permissions: string[]): Promise<void> {
     try {
       await redisClient.setex(
@@ -48,10 +40,6 @@ class PermissionCache {
     }
   }
 
-  /**
-   * Invalidate cached permissions for a single user.
-   * @param userId - the user UUID whose cache to clear
-   */
   async invalidate(userId: string): Promise<void> {
     try {
       await redisClient.del(this.buildKey(userId));
@@ -63,10 +51,6 @@ class PermissionCache {
     }
   }
 
-  /**
-   * Invalidate cached permissions for multiple users at once.
-   * @param userIds - user UUIDs whose caches to clear
-   */
   async invalidateMany(userIds: string[]): Promise<void> {
     if (userIds.length === 0) return;
 
@@ -79,8 +63,7 @@ class PermissionCache {
   }
 
   /**
-   * Invalidate all RBAC permission caches using SCAN (safe for production).
-   * Use when roles or permissions are modified globally.
+   * Uses SCAN, which is safe for production. Use when roles or permissions are modified globally.
    */
   async invalidateAll(): Promise<void> {
     try {

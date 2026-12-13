@@ -6,6 +6,8 @@ import { createPaginationResult, getCursorPaginationOptions } from '../utilities
 import { sendResponse } from '../utilities/response.js';
 import { user_model } from './factory.js';
 
+// ───── USER LOOKUP ──────────────────────────────
+
 /**
  * Retrieve a paginated list of all users.
  * @route GET /api/users
@@ -30,8 +32,7 @@ export const getUsers = async (req: Request, res: Response, next: NextFunction) 
 };
 
 /**
- * Retrieve a specific user by their username.
- * @route GET /api/users/username/:user_name
+ * @route GET /api/users/:user_name
  * @returns 200 with the requested user, or 400/404 on error
  */
 const getUserByUsername = async (req: Request, res: Response, next: NextFunction) => {
@@ -46,9 +47,8 @@ const getUserByUsername = async (req: Request, res: Response, next: NextFunction
 };
 
 /**
- * Retrieve a specific user by their ID.
- * @route GET /api/users/:user_id
- * @returns 200 with the requested user, or 400/404 on error
+ * On no route for now; kept for a future endpoint by ID.
+ * @returns 200 with the requested user, 404 if no user has that ID
  */
 const getUserById = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -61,10 +61,12 @@ const getUserById = async (req: Request, res: Response, next: NextFunction) => {
   }
 };
 
+// ───── PROFILE UPDATE & DELETION ──────────────────────────────
+
 /**
- * Update the profile information for a specific user.
  * @route PUT /api/users/update/:user_id
- * @returns 200 with the updated user profile, or 401/403 on error
+ * @returns 200 with the updated user profile, 401 if unauthenticated, 403 for another user's profile, 404 if no
+ *   user has that ID
  */
 const update = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -88,9 +90,9 @@ const update = async (req: ICustomRequest, res: Response, next: NextFunction) =>
 };
 
 /**
- * Delete a user by their ID.
  * @route DELETE /api/users/delete/:user_id
- * @returns 200 on successful deletion, or 401/403 on error
+ * @returns 200 on successful deletion, 401 if unauthenticated, 403 for another user's account, 404 if no user
+ *   has that ID
  */
 const deleteUser = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -112,10 +114,12 @@ const deleteUser = async (req: ICustomRequest, res: Response, next: NextFunction
   }
 };
 
+// ───── USER SUGGESTIONS & FRIENDS ──────────────────────────────
+
 /**
  * Retrieve a list of unknown users (users not currently followed).
  * @route GET /api/users/unknowns
- * @returns 200 with a list of unknown users
+ * @returns 200 with a list of unknown users, 400 if the request carries no user
  */
 const getUnknownUsers = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   const user_id = req.user?.id;

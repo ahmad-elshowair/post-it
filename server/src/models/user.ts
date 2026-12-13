@@ -1,6 +1,7 @@
 import { PoolClient, QueryResult } from 'pg';
 import pool from '../database/pool.js';
 import { TFriend, TUnknownUser, TUser } from '../types/users.js';
+import { AppError } from '../utilities/appError.js';
 import { buildUpdateQuery } from '../utilities/build-update-query.js';
 
 class UserModel {
@@ -77,7 +78,7 @@ class UserModel {
    * Get user by id.
    * @param {string} user_id - The id of the user.
    * @returns {Promise<TUser>}
-   * @throws {Error} If the user is not found.
+   * @throws AppError (404) if no user has that ID
    */
   async getUserById(user_id: string): Promise<TUser> {
     const connection = await pool.connect();
@@ -86,11 +87,14 @@ class UserModel {
       const result: QueryResult<TUser> = await connection.query(sql, [user_id]);
 
       if (result.rowCount === 0) {
-        throw new Error('User not found');
+        throw new AppError('User not found', 404);
       }
 
       return result.rows[0];
     } catch (error) {
+      if (error instanceof AppError) {
+        throw error;
+      }
       console.error('[USER MODEL] getUserById error', error);
       throw new Error(`Failed to get user by ID: ${(error as Error).message}`, { cause: error });
     } finally {
@@ -102,7 +106,7 @@ class UserModel {
    * Get user by user name.
    * @param {string} user_name - The user name of the user.
    * @returns {Promise<TUser>}
-   * @throws {Error} If the user is not found.
+   * @throws AppError (404) if no user has that name
    */
   async getUserByUsername(user_name: string): Promise<TUser> {
     const connection = await pool.connect();
@@ -111,11 +115,16 @@ class UserModel {
       const result: QueryResult<TUser> = await connection.query(sql, [user_name]);
 
       if (result.rowCount === 0) {
-        throw new Error('User not found');
+        // `checkUserNameExists` (registration validator) recognises a free name by these words.
+        throw new AppError('User not found', 404);
       }
 
       return result.rows[0];
     } catch (error) {
+      // Wrapping an AppError would drop its status and turn the 404 back into a 500.
+      if (error instanceof AppError) {
+        throw error;
+      }
       console.error('[USER MODEL] getUserByUsername error', error);
       throw new Error(`Failed to get user by user name: ${(error as Error).message}`, {
         cause: error,
@@ -125,12 +134,16 @@ class UserModel {
     }
   }
 
+  private async assertUserExists(user_id: string): Promise<void> {
+    await this.getUserById(user_id);
+  }
+
   /**
    * Update user.
    * @param {string} user _id - The id of the user.
    * @param {TUser} user - The user to update.
    * @returns {Promise<TUser>}
-   * @throws {Error} If the user is not found.
+   * @throws AppError (404) if no user has that ID
    */
   async update(user_id: string, user: TUser): Promise<TUser> {
     // connect to the database
@@ -138,10 +151,7 @@ class UserModel {
     try {
       await connection.query('BEGIN');
 
-      const existUser = await this.getUserById(user_id);
-      if (!existUser) {
-        throw new Error('THIS USER IS NOT EXIST !');
-      }
+      await this.assertUserExists(user_id);
 
       // Build the dynamic update query.
       const [updateUserQuery, values] = buildUpdateQuery(user_id, user);
@@ -152,6 +162,9 @@ class UserModel {
       return UpdateUser.rows[0];
     } catch (error) {
       await connection.query('ROLLBACK');
+      if (error instanceof AppError) {
+        throw error;
+      }
       console.error('[USER MODEL] update error', error);
       throw new Error(`Failed to update user: ${(error as Error).message}`, { cause: error });
     } finally {
@@ -163,7 +176,7 @@ class UserModel {
    * Delete user.
    * @param {string} user_id - The id of the user.
    * @returns {Promise<{ message: string }>}
-   * @throws {Error} If the user is not found.
+   * @throws AppError (404) if no user has that ID
    */
   async delete(user_id: string): Promise<{ message: string }> {
     // connect to the database
@@ -171,11 +184,7 @@ class UserModel {
     try {
       await connection.query('BEGIN');
 
-      const existUser = await this.getUserById(user_id);
-
-      if (!existUser) {
-        throw new Error('User not found');
-      }
+      await this.assertUserExists(user_id);
 
       const sql = 'DELETE FROM users WHERE user_id = ($1) RETURNING *';
 
@@ -185,6 +194,9 @@ class UserModel {
       return { message: 'User deleted successfully' };
     } catch (error) {
       await connection.query('ROLLBACK');
+      if (error instanceof AppError) {
+        throw error;
+      }
       console.error('[USER MODEL] delete error', error);
       throw new Error(`Failed to delete user: ${(error as Error).message}`, { cause: error });
     } finally {
@@ -229,17 +241,15 @@ class UserModel {
    * @param {string} user_id
    * @param {boolean} is_online
    * @returns {Promise<TUser>}
-   * @throws {Error} If the user is not found.
+   * @throws AppError (404) if no user has that ID
    */
   async updateOnlineStatus(user_id: string, is_online: boolean): Promise<TUser> {
     const connection: PoolClient = await pool.connect();
     try {
       await connection.query('BEGIN');
 
-      const existUser = await this.getUserById(user_id);
-      if (!existUser) {
-        throw new Error('User not found');
-      }
+      await this.assertUserExists(user_id);
+
       const sql = `
 		    UPDATE users
 		      SET is_online = ($1),
@@ -253,6 +263,9 @@ class UserModel {
       return result.rows[0];
     } catch (error) {
       await connection.query('ROLLBACK');
+      if (error instanceof AppError) {
+        throw error;
+      }
       console.error('[USER MODEL] update online status error', error);
       throw new Error(`Failed to update online status due to ${(error as Error).message}`, {
         cause: error,

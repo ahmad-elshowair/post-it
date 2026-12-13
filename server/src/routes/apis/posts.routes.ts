@@ -20,7 +20,7 @@ import {
 // ───── POSTS ROUTES ──────────────────────────────
 const postRoute: Router = Router();
 
-// Content Creation & Modification Routes (Rate limited)
+// ───── CONTENT CREATION & MODIFICATION ROUTES (RATE LIMITED) ──────────────────────────────
 
 postRoute.post(
   '/create',
@@ -61,7 +61,7 @@ postRoute.delete(
   postController.deletePost,
 );
 
-// ───── POST RETRIEVAL ROUTES ──────────────────────
+// ───── POST RETRIEVAL ROUTES ──────────────────────────────
 
 postRoute.get(
   '/is-liked/:post_id',

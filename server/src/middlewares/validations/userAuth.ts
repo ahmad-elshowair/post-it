@@ -4,11 +4,9 @@ import { user_model } from '../../controllers/factory.js';
 import db from '../../database/pool.js';
 import passwords from '../../utilities/passwords.js';
 
-// A helper function to check the length
 export const checkLength = (field: string, min: number, message: string): ValidationChain =>
   check(field).isLength({ min }).withMessage(message);
 
-// CHECK IF THE USER NAME LENGTH IS AT LEAST 3 CHARACTERS.
 const checkUserNameLength: ValidationChain = checkLength(
   'user_name',
   6,
@@ -17,7 +15,6 @@ const checkUserNameLength: ValidationChain = checkLength(
   .trim()
   .escape();
 
-// CHECK IF THE FIRST NAME LENGTH IS AT LEAST 3 CHARACTER
 const checkFirstNameLength: ValidationChain = checkLength(
   'first_name',
   3,
@@ -26,7 +23,6 @@ const checkFirstNameLength: ValidationChain = checkLength(
   .trim()
   .escape();
 
-// CHECK IF THE FIRST NAME LENGTH IS AT LEAST 3 CHARACTER
 const checkLastNameLength: ValidationChain = checkLength(
   'last_name',
   3,
@@ -46,7 +42,6 @@ const checkIsEmail: ValidationChain = check('email')
   .withMessage("Invalid email format! Example: 'example@domain-name.com'")
   .normalizeEmail();
 
-// CHECK IF THE PASSWORD IS CORRECT.
 const checkPassword: ValidationChain = check('password').custom(
   async (password: string, { req }) => {
     const connection = await db.connect();
@@ -73,7 +68,6 @@ const checkPassword: ValidationChain = check('password').custom(
   },
 );
 
-// Check if the use name exists in the database
 const checkUserNameExists: ValidationChain = check('user_name').custom(
   async (user_name: string) => {
     try {
@@ -89,10 +83,8 @@ const checkUserNameExists: ValidationChain = check('user_name').custom(
   },
 );
 
-//CHECK IF THE EMAIL EXISTS IN THE DATABASE.
 const isEmailExist = (context: 'register' | 'login'): ValidationChain =>
   check('email').custom(async (email: string, { req }) => {
-    // connect to the database
     const connection = await db.connect();
     try {
       await connection.query('BEGIN');

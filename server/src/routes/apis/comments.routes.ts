@@ -13,7 +13,7 @@ import {
 
 const router = Router();
 
-// ───── CONTENT CREATION & MODIFICATION ROUTES (RATE LIMITED) ────────────────────────
+// ───── CONTENT CREATION & MODIFICATION ROUTES (RATE LIMITED) ──────────────────────────────
 
 router.post(
   '/create',
@@ -44,7 +44,7 @@ router.delete(
   commentController.deleteComment,
 );
 
-// ───── CONTENT RETRIEVAL ROUTES ──────────────────────
+// ───── CONTENT RETRIEVAL ROUTES ──────────────────────────────
 
 router.get(
   '/:comment_id/replies',

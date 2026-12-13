@@ -9,6 +9,8 @@ import { sendResponse } from '../utilities/response.js';
 
 const roleModel = new RoleModel();
 
+// ───── ROLE & PERMISSION LISTS ──────────────────────────────
+
 /**
  * List all roles with their permission sets.
  * @route GET /api/roles
@@ -24,7 +26,6 @@ const listRoles = async (_req: ICustomRequest, res: Response, next: NextFunction
 };
 
 /**
- * List all available permissions.
  * @route GET /api/roles/permissions
  * @returns 200 with array of permissions
  */
@@ -36,6 +37,8 @@ const listPermissions = async (_req: ICustomRequest, res: Response, next: NextFu
     next(error);
   }
 };
+
+// ───── ROLE CREATE, UPDATE & DELETE ──────────────────────────────
 
 /**
  * Create a new custom role with selected permissions.
@@ -95,7 +98,7 @@ const createRole = async (req: ICustomRequest, res: Response, next: NextFunction
 /**
  * Update a custom role's description and permissions.
  * @route PUT /api/roles/:id
- * @returns 200 with updated role, 404 if not found
+ * @returns 200 with updated role, 400 on validation failure
  */
 const updateRole = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -153,9 +156,9 @@ const updateRole = async (req: ICustomRequest, res: Response, next: NextFunction
 };
 
 /**
- * Delete a custom role. System roles are protected at the DB trigger level.
+ * System roles are protected at the DB trigger level.
  * @route DELETE /api/roles/:id
- * @returns 200 with confirmation, 404 if not found
+ * @returns 200 with confirmation, 403 for a system-defined role
  */
 const deleteRole = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -208,10 +211,11 @@ const deleteRole = async (req: ICustomRequest, res: Response, next: NextFunction
   }
 };
 
+// ───── ROLE ASSIGNMENT & REVOCATION ──────────────────────────────
+
 /**
- * Assign a role to a user.
  * @route POST /api/roles/:userId/assign
- * @returns 200 with the assignment record, 409 on duplicate
+ * @returns 200 with the assignment record, 400 if roleId is missing, 409 on duplicate
  */
 const assignRole = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -268,9 +272,10 @@ const assignRole = async (req: ICustomRequest, res: Response, next: NextFunction
 };
 
 /**
- * Revoke a role from a user. Prevents self-lockout of last super_admin.
+ * Prevents self-lockout of last super_admin.
  * @route POST /api/roles/:userId/revoke
- * @returns 200 with confirmation, 404 if assignment not found
+ * @returns 200 with confirmation, 400 if roleId is missing, 403 when a super admin removes their own
+ *   super_admin role
  */
 const revokeRole = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -333,12 +338,7 @@ const revokeRole = async (req: ICustomRequest, res: Response, next: NextFunction
   }
 };
 
-/**
- * Verify user retains at least one super_admin role after revocation (FR-013).
- * @param targetUserId - the user being modified
- * @param _actingUserId - the super admin performing the action
- * @returns true if safe to proceed (user keeps super_admin), false if lockout would occur
- */
+// FR-013 (spec 005): the user retains at least one super_admin role after the revocation.
 const checkNotLastSuperAdmin = async (
   targetUserId: string,
   _actingUserId: string,

@@ -6,6 +6,8 @@ import { createPaginationResult, getCursorPaginationOptions } from '../utilities
 import { sendResponse } from '../utilities/response.js';
 import { follow_model } from './factory.js';
 
+// ───── FOLLOW & UNFOLLOW ──────────────────────────────
+
 /**
  * Follow a user identified by user_id_followed in the request body.
  * @route POST /api/follows/follow
@@ -66,10 +68,11 @@ const unFollowUser = async (req: ICustomRequest, res: Response, next: NextFuncti
   }
 };
 
+// ───── FOLLOW COUNTS, LISTS & STATUS ──────────────────────────────
+
 /**
- * Get number of followings of a user identified by user_id in the request user.
  * @route GET /api/follows/num-followings
- * @returns 200 with the count of followings
+ * @returns 200 with the count of followings, or 401 if unauthenticated
  */
 const getNumberOfFollowings = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -77,7 +80,6 @@ const getNumberOfFollowings = async (req: ICustomRequest, res: Response, next: N
     if (!user_id) {
       return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
     }
-    // get the followings from the database
     const numFollowings = await follow_model.getNumberOfFollowings(user_id);
     return sendResponse.success<number>(res, numFollowings, 200);
   } catch (error) {
@@ -87,9 +89,8 @@ const getNumberOfFollowings = async (req: ICustomRequest, res: Response, next: N
 };
 
 /**
- * Get number of followers of a user identified by user_id in the request user.
  * @route GET /api/follows/num-followers
- * @returns 200 with the count of followers
+ * @returns 200 with the count of followers, or 401 if unauthenticated
  */
 const getNumberOfFollowers = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   const user_id = req.user?.id;
@@ -106,9 +107,8 @@ const getNumberOfFollowers = async (req: ICustomRequest, res: Response, next: Ne
 };
 
 /**
- * Get followings of a user identified by user_id in the request user.
  * @route GET /api/follows/followings
- * @returns 200 with a paginated list of followings
+ * @returns 200 with a paginated list of followings, or 401 if unauthenticated
  */
 const getFollowings = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -136,9 +136,8 @@ const getFollowings = async (req: ICustomRequest, res: Response, next: NextFunct
 };
 
 /**
- * Get followers of a user identified by user_id in the request user.
  * @route GET /api/follows/followers
- * @returns 200 with a paginated list of followers
+ * @returns 200 with a paginated list of followers, or 401 if unauthenticated
  */
 const getFollowers = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -165,9 +164,8 @@ const getFollowers = async (req: ICustomRequest, res: Response, next: NextFuncti
 };
 
 /**
- * Check if a user is following another user identified by user_id in the request user.
  * @route GET /api/follows/is-followed/:followed_id
- * @returns 200 with boolean indicating follow status
+ * @returns 200 with boolean indicating follow status, or 401 if unauthenticated
  */
 const isFollowed = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {

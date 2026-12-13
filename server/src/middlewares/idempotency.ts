@@ -14,14 +14,16 @@ const CLAIM_SENTINEL = 'PENDING';
 // ───── MIDDLEWARE ──────────────────────────────
 
 /**
- * Idempotency-Key middleware for POST/PUT/PATCH routes only.
  * Validates UUID v4 header, claims via Redis SET NX with 'PENDING' sentinel,
  * caches non-5xx response on completion. Fail-open on Redis unavailability.
+ * A request without the header, without a user, or a GET or DELETE passes through untouched.
  *
  * NOTE: Only intercepts res.json(). If a handler uses res.send() or res.end()
  * directly, the response will not be cached. All project controllers use
  * sendResponse utility which calls res.json() internally.
- * @route Applied per-route to mutating endpoints only
+ *
+ * @returns 400 on a malformed key, 409 while a request with the same key is still being
+ *   processed, or the cached response of the finished one
  */
 export const idempotency = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   if (req.method === 'GET' || req.method === 'DELETE') {

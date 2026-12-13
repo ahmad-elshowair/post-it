@@ -64,14 +64,12 @@ export const detectValidatedImageMime = async (
 };
 
 /**
- * Validate an upload folder name against the configured allow-list to block path traversal.
+ * The allow-list is what blocks path traversal.
  *
  * @returns `true` when `folder` is an allow-listed upload directory
  */
 export const validateFolderName = (folder: string): boolean => {
   if (!folder || typeof folder !== 'string') return false;
 
-  // Strict allow-list check from configuration
-  // This inherently prevents path traversal like "../../etc"
   return config.upload_allowed_folders.includes(folder);
 };

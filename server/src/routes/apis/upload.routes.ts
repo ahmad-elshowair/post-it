@@ -11,27 +11,23 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const uploadRouter = Router();
 
-/**
- * Using memoryStorage as a secure landing zone to allow magic-byte validation
- * before committing the file to the persistent filesystem.
- */
+// memoryStorage is a secure landing zone to allow magic-byte validation
+// before committing the file to the persistent filesystem.
 const storage = multer.memoryStorage();
 
 const upload = multer({
   storage,
   limits: {
-    fileSize: config.upload_max_size_bytes, // US2-2: 5MB limit
+    fileSize: config.upload_max_size_bytes,
   },
 });
 
 // ───── UPLOAD ROUTE ──────────────────────────────
 
 /**
- * Enhanced Secure File Upload Endpoint
- * Implements:
- * - Magic-byte MIME validation (US2-1)
- * - 5MB size limit enforcement (US2-2)
- * - Path traversal protection via folder allow-list (US2-3)
+ * @route POST /api/upload
+ * @returns 200 with the path of the stored file, 400 on a missing file, a refused folder or a refused MIME
+ *   type, 413 over the size limit, 500 on any other upload or storage error
  */
 uploadRouter.post('/', (req: Request, res: Response) => {
   // Use a custom wrapper for upload middleware to catch Multer errors (like 413)
@@ -48,12 +44,12 @@ uploadRouter.post('/', (req: Request, res: Response) => {
     try {
       const { folder = 'posts' } = req.body;
 
-      // 1. Validate Upload Presence
+      // ───── VALIDATE PRESENCE ──────────────────────────────
       if (!req.file) {
         return sendResponse.error(res, 'No file uploaded', 400);
       }
 
-      // 2. Validate Folder (Path Safety / US2-3)
+      // ───── VALIDATE FOLDER ──────────────────────────────
       if (!validateFolderName(folder)) {
         console.warn(
           JSON.stringify({
@@ -68,7 +64,7 @@ uploadRouter.post('/', (req: Request, res: Response) => {
         return sendResponse.error(res, 'Invalid or prohibited target folder', 400);
       }
 
-      // 3. Validate MIME via Magic Bytes (US2-1)
+      // ───── VALIDATE MIME ──────────────────────────────
       const isValidMime = await validateFileMime(req.file.buffer);
       if (!isValidMime) {
         console.warn(
@@ -88,17 +84,16 @@ uploadRouter.post('/', (req: Request, res: Response) => {
         );
       }
 
-      // 4. Success Path - Persistence
+      // ───── PERSIST ──────────────────────────────
       const date = new Date();
       const uniqueSuffix = `${date.getDate()}-${
         date.getMonth() + 1
       }-${date.getFullYear()}-${date.getMilliseconds()}`;
 
-      // Sanitizing original name to prevent any unexpected issues
+      // The original name may carry a path: only letters, digits, a dot or a dash survive.
       const fileName = `${uniqueSuffix}-${req.file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
       const uploadPath = path.join(__dirname, `../../../public/images/${folder}`);
 
-      // Ensure directory exists safely
       if (!fs.existsSync(uploadPath)) {
         fs.mkdirSync(uploadPath, { recursive: true });
       }

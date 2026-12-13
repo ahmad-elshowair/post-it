@@ -38,6 +38,7 @@ tests/
 - Prettier config (both client & server): `{ "semi": true, "singleQuote": true, "tabWidth": 2, "trailingComma": "all", "printWidth": 100 }`
 - ESLint: `eslint-config-prettier` is enabled in both client and server
 - Always run `pnpm run lint` and `pnpm run prettier:check` before committing
+- Commit messages follow the constitution's "Message style" (v1.6.0): a short Conventional Commits subject in the imperative mood, a blank line, then bullets that are concise, direct and short and do not restate the diff
 
 ### Error Handling Rules
 
@@ -53,12 +54,12 @@ tests/
 
 ### JSDoc / Documentation Rules (Server)
 
-- **No redundant function names**: Don't repeat the function name as the first line — start directly with the description
+- **No redundant function names**: Don't repeat the function name as the first line — start directly with the description. When the name already says everything, the block holds the tags alone
 - **No explicit `@description` tag**: The first untagged paragraph is implicitly the description
 - **No type annotations in `@param`**: TypeScript already enforces types. Use `@param req - context` not `@param {Request} req`. Only include `@param` when adding context beyond what the type conveys
 - **Always include `@route`**: Document the HTTP method and path (e.g., `@route POST /api/auth/login`)
 - **Document return values and side effects**: Include `@returns` with status codes and note side effects (cookie setting, token revocation, etc.)
-- **Keep descriptions imperative and concise**: "Register a new user" not "This function registers a new user"
+- **Keep descriptions imperative and concise, and write one only where it says what the name and the route do not**: "Set the tokens in HttpOnly cookies" not "This function registers a new user"
 
 **Apply to**: controllers, middleware, models, utilities
 
@@ -70,13 +71,26 @@ tests/
 - **No `@route` tag**: Client functions aren't HTTP endpoints
 - **No `@returns` with status codes**: That's server-side
 - **Document instead**: what triggers the function, what state it touches (stores, localStorage, cookies), and what errors it can throw
-- **For hooks**: document the return shape and any non-obvious behavior (debounce strategy, retry logic, timeout handling)
+- **For hooks**: document only non-obvious behavior (debounce strategy, retry logic, timeout handling); the return type carries the shape
 - **For services**: document the flow — especially auth operations that involve token sync, CSRF handling, and error recovery
 - **For API layer**: document interceptor behavior and retry strategies
 
 **Apply to**: `api/` (axiosInstance, interceptors, ApiError), `hooks/` (useSecureApi, useDebouncedLike, useAuthVerification), `services/` (authService, auth, storage)
 
 **Skip**: components (props types suffice), pages (composition layer), stores (Zustand interface is the documentation), hooks that are pure store selectors (useAuthState, useAuthActions, usePost), configs, types
+
+### Comment Rules
+
+A comment says what the code cannot. It never repeats what a name, a type or a signature already says (constitution, Quality Standards → Code Comments).
+
+- **Remove**: a comment that only repeats the name of a variable, a constant, a type or one of its fields; a `@param`/`@returns`/`@throws` that repeats the signature; a comment that narrates the next statement
+- **Keep**: why the code is written this way; a contract (units, formats, status codes, what is thrown, side effects, what is never printed or stored); the defect a fix guards against; the source of code taken from elsewhere
+- **Keep on deliberate choices**: the comment on code that looks wrong, redundant or simplifiable but is correct — it says why the code is correct
+- **Fix the code instead**: when a name or a structure needs a comment to be understood, rename or restructure it
+- **Doc comment or line comment**: `/** */` is for what other modules call (a function, a method, a middleware); `//` is for what happens inside a function and for what a module keeps to itself
+- **Requirement tags**: `FR-0xx` only on a comment that states the rule the code implements, never as decoration on a section label
+- **A repeated ID names its spec**: when an ID exists in more than one spec, the tag names the spec that defines it, as `FR-007 (spec 001)`: the spec whose rule the words beside the tag state
+- **Before proposing a commit**: read every new file for comments that break these rules
 
 ### General Rules
 

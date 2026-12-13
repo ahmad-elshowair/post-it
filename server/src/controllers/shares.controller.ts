@@ -8,10 +8,13 @@ import { createPaginationResult, getCursorPaginationOptions } from '../utilities
 import { sendResponse } from '../utilities/response.js';
 import { share_model } from './factory.js';
 
+// ───── SHARE & UNSHARE ──────────────────────────────
+
 /**
  * Create a share (simple repost or quote post). Idempotent.
  * @route POST /api/shares/:post_id
- * @returns 200 with the created TShare on new share, or 200 with already_shared on duplicate; 422 on self-share; 404 if post missing
+ * @returns 200 with the created TShare on new share, or 200 with already_shared on duplicate; 401 if unauthenticated;
+ *   422 on self-share; 404 if post missing
  */
 const sharePost = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -68,6 +71,8 @@ const unsharePost = async (req: ICustomRequest, res: Response, next: NextFunctio
     next(error);
   }
 };
+
+// ───── SHARE LISTS & STATUS ──────────────────────────────
 
 /**
  * Retrieve a paginated list of users who shared a post, most-recent-first.

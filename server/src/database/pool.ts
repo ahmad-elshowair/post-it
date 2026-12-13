@@ -1,7 +1,14 @@
 import { Pool } from 'pg';
 import config from '../configs/config.js';
+import { assertTestDatabaseName } from '../utilities/testDatabase.js';
 
 // ───── POOL CONFIGURATION ──────────────────────────────
+
+// FR-007: under test no pool is built for a database whose name lacks the suffix. The pool connects lazily,
+// so this throw comes before any connection.
+if (config.node_env === 'test') {
+  assertTestDatabaseName(config.pg_database);
+}
 
 const pool = new Pool({
   user: config.pg_user,

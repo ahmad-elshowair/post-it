@@ -7,10 +7,11 @@ import { createPaginationResult, getCursorPaginationOptions } from '../utilities
 import { sendResponse } from '../utilities/response.js';
 import { post_model } from './factory.js';
 
+// ───── POST CREATE & UPDATE ──────────────────────────────
+
 /**
- * Create a new post.
  * @route POST /api/posts/create
- * @returns 201 with the created post
+ * @returns 201 with the created post, or 401 if unauthenticated
  */
 const create = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -33,9 +34,8 @@ const create = async (req: ICustomRequest, res: Response, next: NextFunction) =>
 };
 
 /**
- * Update an existing post.
  * @route PUT /api/posts/update/:post_id
- * @returns 200 with the updated post, or 403/404 on error
+ * @returns 200 with the updated post, or 401/403/404 on error
  */
 const update = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -66,10 +66,11 @@ const update = async (req: ICustomRequest, res: Response, next: NextFunction) =>
   }
 };
 
+// ───── POST RETRIEVAL & DELETION ──────────────────────────────
+
 /**
- * Retrieve a single post by ID.
  * @route GET /api/posts/:post_id
- * @returns 200 with the post object, or 404 if not found
+ * @returns 200 with the post object, 401 if unauthenticated, or 404 if not found
  */
 const getPostById = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -122,9 +123,8 @@ const index = async (req: ICustomRequest, res: Response, next: NextFunction) => 
 };
 
 /**
- * Delete a post by ID.
  * @route DELETE /api/posts/delete/:post_id
- * @returns 200 on successful deletion, or 403/404 on error
+ * @returns 200 on successful deletion, or 401/403/404 on error
  */
 const deletePost = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -151,6 +151,8 @@ const deletePost = async (req: ICustomRequest, res: Response, next: NextFunction
     next(error);
   }
 };
+
+// ───── POST FEEDS ──────────────────────────────
 
 /**
  * Retrieve a paginated list of posts for a specific user.
@@ -181,7 +183,7 @@ const userPosts = async (req: ICustomRequest, res: Response, next: NextFunction)
 /**
  * Retrieve a paginated feed of posts from the user and their followings.
  * @route GET /api/posts/feed
- * @returns 200 with a paginated result of feed posts
+ * @returns 200 with a paginated result of feed posts, or 401 if unauthenticated
  */
 const feed = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
