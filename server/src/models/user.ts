@@ -1,6 +1,7 @@
 import { PoolClient, QueryResult } from 'pg';
 import pool from '../database/pool.js';
 import { TFriend, TUnknownUser, TUser } from '../types/users.js';
+import { AppError } from '../utilities/appError.js';
 import { buildUpdateQuery } from '../utilities/build-update-query.js';
 
 class UserModel {
@@ -102,7 +103,7 @@ class UserModel {
    * Get user by user name.
    * @param {string} user_name - The user name of the user.
    * @returns {Promise<TUser>}
-   * @throws {Error} If the user is not found.
+   * @throws AppError (404) if no user has that name
    */
   async getUserByUsername(user_name: string): Promise<TUser> {
     const connection = await pool.connect();
@@ -111,11 +112,16 @@ class UserModel {
       const result: QueryResult<TUser> = await connection.query(sql, [user_name]);
 
       if (result.rowCount === 0) {
-        throw new Error('User not found');
+        // `checkUserNameExists` (registration validator) recognises a free name by these words.
+        throw new AppError('User not found', 404);
       }
 
       return result.rows[0];
     } catch (error) {
+      // Wrapping an AppError would drop its status and turn the 404 back into a 500.
+      if (error instanceof AppError) {
+        throw error;
+      }
       console.error('[USER MODEL] getUserByUsername error', error);
       throw new Error(`Failed to get user by user name: ${(error as Error).message}`, {
         cause: error,
