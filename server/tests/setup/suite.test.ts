@@ -380,6 +380,7 @@ describe('the last lines of a failed run', () => {
 
 const MODEL_DIRECTORY = 'tests/model/';
 const API_DIRECTORY = 'tests/api/';
+const UNIT_DIRECTORY = 'tests/unit/';
 const SUITE_TEST_FILE = 'tests/setup/suite.test.ts';
 
 // Returns paths relative to server/ written with forward slashes.
@@ -426,6 +427,14 @@ describe('the layout of the test files', () => {
       .filter((file) => poolSpecifier.test(readFileSync(file, 'utf8')));
 
     expect(importers, 'only a model or API test may import the pool').toEqual([]);
+  });
+
+  it('each test layer (model, api, unit) holds at least one test file', () => {
+    const allTests = listFilesIn('tests').filter((file) => file.endsWith('.test.ts'));
+
+    expect(allTests.some((file) => file.startsWith(MODEL_DIRECTORY))).toBe(true);
+    expect(allTests.some((file) => file.startsWith(API_DIRECTORY))).toBe(true);
+    expect(allTests.some((file) => file.startsWith(UNIT_DIRECTORY))).toBe(true);
   });
 });
 
