@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import dotenv from 'dotenv';
-import { isTestDatabaseName } from '../utilities/testDatabase.js';
+import { isTestDatabaseName } from '../../src/utilities/testDatabase.js';
 import type { TTestDatabaseSettings } from './types.js';
 
 // ───── TEST ENVIRONMENT ──────────────────────────────

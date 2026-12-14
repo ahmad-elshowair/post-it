@@ -3,13 +3,13 @@ import express from 'express';
 import type { Application, NextFunction, Request, Response } from 'express';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import errorMiddleware from '../middlewares/error.js';
-import { validationMiddleware } from '../middlewares/validation.js';
-import { registerValidation } from '../middlewares/validations/userAuth.js';
-import UserModel from '../models/user.js';
-import { queryOne, useTestDatabase } from '../test/db.js';
-import { createUser } from '../test/fixtures.js';
-import { AppError } from '../utilities/appError.js';
+import errorMiddleware from '../../src/middlewares/error.js';
+import { validationMiddleware } from '../../src/middlewares/validation.js';
+import { registerValidation } from '../../src/middlewares/validations/userAuth.js';
+import UserModel from '../../src/models/user.js';
+import { queryOne, useTestDatabase } from '../helpers/db.js';
+import { createUser } from '../helpers/fixtures.js';
+import { AppError } from '../../src/utilities/appError.js';
 
 useTestDatabase();
 

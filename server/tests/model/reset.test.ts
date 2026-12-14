@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { queryOne, queryRows, resetDatabase, useTestDatabase } from '../test/db.js';
-import { createUser } from '../test/fixtures.js';
-import { listCommittedMigrations } from '../test/preflight.js';
+import { queryOne, queryRows, resetDatabase, useTestDatabase } from '../helpers/db.js';
+import { createUser } from '../helpers/fixtures.js';
+import { listCommittedMigrations } from '../helpers/preflight.js';
 
 // ───── DATABASE RESET & TIME ZONE ──────────────────────────────
 

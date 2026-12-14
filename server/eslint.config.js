@@ -10,7 +10,7 @@ export default tseslint.config(
     ignores: ["dist/", "node_modules/"],
   },
   {
-    files: ["src/**/*.ts", "vitest.config.ts"],
+    files: ["src/**/*.ts", "tests/**/*.ts", "vitest.config.ts"],
     rules: {
       "@typescript-eslint/no-explicit-any": "warn",
       "@typescript-eslint/no-unused-vars": [

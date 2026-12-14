@@ -1,4 +1,4 @@
-import config from '../configs/config.js';
+import config from '../../src/configs/config.js';
 
 // ───── CONCURRENCY HELPERS ──────────────────────────────
 

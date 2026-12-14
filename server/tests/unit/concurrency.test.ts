@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mapWithConcurrentLimit } from './concurrency.js';
+import { mapWithConcurrentLimit } from '../helpers/concurrency.js';
 
 // ───── MAP WITH CONCURRENT LIMIT ──────────────────────────────
 

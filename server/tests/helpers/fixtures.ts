@@ -1,11 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { faker } from '@faker-js/faker';
 import type { QueryResultRow } from 'pg';
-import config from '../configs/config.js';
-import pool from '../database/pool.js';
-import { buildConversationKey } from '../types/message.js';
-import passwords from '../utilities/passwords.js';
-import { generateToken, hashFingerprint } from '../utilities/tokens.js';
+import config from '../../src/configs/config.js';
+import pool from '../../src/database/pool.js';
+import { buildConversationKey } from '../../src/types/message.js';
+import passwords from '../../src/utilities/passwords.js';
+import { generateToken, hashFingerprint } from '../../src/utilities/tokens.js';
 import type {
   TBlockRow,
   TBookmarkRow,

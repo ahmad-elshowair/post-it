@@ -19,8 +19,13 @@
 ## Path Conventions
 
 - All paths are relative to `server/` unless they start with `specs/`, `README.md` or `AGENTS.md`.
-- Tests are co-located with the code they verify under `src/`; shared support is in `src/test/`. The layer is in the file name: `src/models/**/*.test.ts` is the model layer and `src/**/*.api.test.ts` the API layer; every other `*.test.ts` under `src/` is the unit layer, whichever directory it is in, so that no test file is left without a project. `src/test/suite.test.ts` is the fourth kind, the suite setup tests (FR-011).
-- Every test file under `src/models/` and every `*.api.test.ts` calls `useTestDatabase()` once at the top, and no other test file imports `src/database/pool.ts`. `src/test/suite.test.ts` checks both rules on disk (T005).
+- All tests and test helpers live under `tests/`, organized by layer (updated from the original co-located `src/` layout after Phase A2):
+  - `tests/setup/suite.test.ts` — the suite setup tests (`setup` project, FR-011)
+  - `tests/unit/**/*.test.ts` — pure unit tests (`unit` project, catch-all for `tests/**/*.test.ts` excluding setup/model/api)
+  - `tests/model/**/*.test.ts` — database model tests (`model` project)
+  - `tests/api/**/*.api.test.ts` — HTTP API tests (`api` project)
+  - `tests/helpers/` — shared test helpers, config, and `fakes/`
+- Every test file under `tests/model/` and `tests/api/` calls `useTestDatabase()` once at the top, no `*.test.ts` file sits under `src/`, and no other test file imports `src/database/pool.ts`. `tests/setup/suite.test.ts` checks these rules on disk (T005).
 - Every command runs from `server/`. The repository has no root workspace.
 
 ---

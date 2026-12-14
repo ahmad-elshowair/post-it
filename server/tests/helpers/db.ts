@@ -1,7 +1,7 @@
 import type { PoolClient, QueryResultRow } from 'pg';
 import { afterAll, beforeEach } from 'vitest';
-import pool from '../database/pool.js';
-import { assertTestDatabaseName } from '../utilities/testDatabase.js';
+import pool from '../../src/database/pool.js';
+import { assertTestDatabaseName } from '../../src/utilities/testDatabase.js';
 import type { TResetTarget } from './types.js';
 
 // ───── TEST DATABASE HELPERS ──────────────────────────────

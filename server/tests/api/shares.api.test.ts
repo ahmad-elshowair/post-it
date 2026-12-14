@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import app from '../app.js';
-import { apiClient } from '../test/api.js';
-import { useTestDatabase } from '../test/db.js';
-import { createPost, createUser } from '../test/fixtures.js';
+import app from '../../src/app.js';
+import { apiClient } from '../helpers/api.js';
+import { useTestDatabase } from '../helpers/db.js';
+import { createPost, createUser } from '../helpers/fixtures.js';
 
 // ───── SHARES API ──────────────────────────────
 
