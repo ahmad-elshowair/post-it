@@ -142,6 +142,31 @@ export const refreshLimiter = createRateLimiter(() => ({
 
 // ───── CONTENT CREATION LIMITER ──────────────────────────────
 
+/** Logs a structured warning and answers 429 when a user exceeds content creation limits. */
+export const contentLimitHandler = (req: Request, res: Response) => {
+  const customReq = req as ICustomRequest;
+  console.warn(
+    JSON.stringify({
+      level: 'warn',
+      message: 'Content creation rate limit exceeded',
+      type: 'CONTENT_LIMIT',
+      ip: req.ip,
+      userId: customReq.user?.id || 'anonymous',
+      path: req.path,
+    }),
+  );
+
+  return sendResponse.error(
+    res,
+    'Content creation limit exceeded. Please wait before posting again.',
+    429,
+    {
+      code: 'CONTENT_LIMIT_EXCEEDED',
+      retry_after: res.getHeader('Retry-After'),
+    },
+  );
+};
+
 export const contentCreationLimiter = createRateLimiter(() => ({
   windowMs: config.rate_limit_content_window_ms,
   max: config.rate_limit_content_max_requests,
@@ -158,22 +183,7 @@ export const contentCreationLimiter = createRateLimiter(() => ({
     sendCommand: safeSendCommand,
     prefix: 'rl:content:',
   }),
-  handler: (req: Request, res: Response) => {
-    const customReq = req as ICustomRequest;
-    console.warn(
-      `[SECURITY_REJECTION] Type: CONTENT_LIMIT, IP: ${req.ip}, UserID: ${customReq.user?.id}, Path: ${req.path}, Reason: Content creation rate limit exceeded`,
-    );
-
-    return sendResponse.error(
-      res,
-      'Content creation limit exceeded. Please wait before posting again.',
-      429,
-      {
-        code: 'CONTENT_LIMIT_EXCEEDED',
-        retry_after: res.getHeader('Retry-After'),
-      },
-    );
-  },
+  handler: contentLimitHandler,
 }));
 
 // ───── TAG SEARCH LIMITER ──────────────────────────────

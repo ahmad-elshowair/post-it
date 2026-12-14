@@ -4,6 +4,7 @@ import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import config from '../../configs/config.js';
+import authorizeUser from '../../middlewares/auth.js';
 import { sendResponse } from '../../utilities/response.js';
 import { validateFileMime, validateFolderName } from '../../utilities/uploadValidation.js';
 
@@ -27,9 +28,10 @@ const upload = multer({
 /**
  * @route POST /api/upload
  * @returns 200 with the path of the stored file, 400 on a missing file, a refused folder or a refused MIME
- *   type, 413 over the size limit, 500 on any other upload or storage error
+ *   type, 401 on missing credentials, 403 on invalid credentials or CSRF failure, 413 over the size limit,
+ *   500 on any other upload or storage error
  */
-uploadRouter.post('/', (req: Request, res: Response) => {
+uploadRouter.post('/', authorizeUser, (req: Request, res: Response) => {
   // Use a custom wrapper for upload middleware to catch Multer errors (like 413)
   upload.single('file')(req, res, async (err) => {
     if (err instanceof multer.MulterError) {
