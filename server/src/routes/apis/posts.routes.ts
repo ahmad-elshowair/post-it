@@ -8,6 +8,7 @@ import { idempotency } from '../../middlewares/idempotency.js';
 import { validationMiddleware } from '../../middlewares/validation.js';
 import { getCommentsByPostIdValidator } from '../../middlewares/validations/comments.js';
 import { validateLikeAction } from '../../middlewares/validations/likes.js';
+import { activityCursorValidator } from '../../middlewares/validations/activityCursor.js';
 import { paginationValidator } from '../../middlewares/validations/pagination.js';
 import {
   createPostValidator,
@@ -83,6 +84,7 @@ postRoute.get(
   '/user/:user_id',
   authorize_user,
   paginationValidator,
+  activityCursorValidator,
   userPostsValidator,
   validationMiddleware,
   postController.userPosts,
@@ -92,6 +94,7 @@ postRoute.get(
   '/feed',
   authorize_user,
   paginationValidator,
+  activityCursorValidator,
   validationMiddleware,
   postController.feed,
 );
