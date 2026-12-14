@@ -159,7 +159,7 @@ All five files are new and depend only on Phase A2.
 ### Verification
 
 - [X] T038 [US1] Gate B: run the gate and confirm that it exits 0; then run check 5 of `specs/014-testing/quickstart.md`: the five files of this phase exist and every test in them ran (FR-030, FR-039, FR-045)
-- [ ] T039 [US7] Fault check, after the Phase B commit: apply fault 1 of quickstart section 11 on `post_it_test` only (`ALTER TABLE shares DISABLE TRIGGER trg_maintain_share_count_on_insert`), run `pnpm test`, and expect non-zero with `src/models/share.counters.test.ts` and `src/models/share.test.ts` in the failure list; enable the trigger again in the same step, run again, and expect 0. A fault the suite does not catch is a hole in the tests: write the missing test before going on (FR-020, SC-008)
+- [X] T039 [US7] Fault check, after the Phase B commit: apply fault 1 of quickstart section 11 on `post_it_test` only (`ALTER TABLE shares DISABLE TRIGGER trg_maintain_share_count_on_insert`), run `pnpm test`, and expect non-zero with `src/models/share.counters.test.ts` and `src/models/share.test.ts` in the failure list; enable the trigger again in the same step, run again, and expect 0. A fault the suite does not catch is a hole in the tests: write the missing test before going on (FR-020, SC-008)
 
 **Checkpoint**: Area 1 of FR-045 is complete. The eight deferred test tasks of spec 011, its smoke check of the four endpoints (T032) and its concurrency check are closed (the closing notes are written in T079).
 
