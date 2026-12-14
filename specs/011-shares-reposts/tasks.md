@@ -237,3 +237,23 @@ Task T012: "Mount shares routes in server/src/routes/index.ts"
 - Stop at any checkpoint to validate story independently
 - **Testing DEFERRED**: tasks T013, T014, T016, T017, T018, T020, T021 (marked `[~]`) are NOT implemented in spec 011 — they belong to a future dedicated testing spec. The project has no test framework today (constitution: testing deferred). US1/US2/US3 functionality is verified via the Phase 1 trigger-behavior checks (T015/T022, rolled-back psql), the T019 `number_of_shares` projection, and the build gates (tsc/eslint/prettier).
 - **Manual verification DEFERRED (T030, T032–T035)**: these need a running server + valid auth + seed data (and T034/T035 need a load driver). They are marked `[~]` and should be run manually once the stack is up: T032/T033 = curl the 4 endpoints + feed; T034 = feed p95 ≤ +50ms vs posts-only baseline (SC-007); T035 = 100 parallel shares → exact count 100 (SC-005). T029 (lint/prettier), T031 (EXPLAIN ANALYZE → `Index Scan using idx_shares_post_created`), and T036 (down→up round-trip clean) ARE verified.
+
+
+---
+
+## Closing Note — Automated by Spec `014-testing` (FR-041)
+
+The deferred and manual test checks from this spec were automated in `specs/014-testing/tasks.md` (existing checkboxes above are left unchanged):
+
+- `T013` → `T034` (`server/tests/model/share.test.ts`)
+- `T014` and `T018` → `T036` (`server/tests/api/shares.api.test.ts`)
+- `T016` and `T017` → `T034` (`server/tests/model/share.test.ts`) and `T036` (`server/tests/api/shares.api.test.ts`)
+- `T020` and `T021` → `T034` (`server/tests/model/share.test.ts`) and `T036` (`server/tests/api/shares.api.test.ts`)
+- `T026`, `T027`, and `T028` → `T042` (`server/tests/model/post.feed.test.ts`)
+- `T035` → `T035` (`server/tests/model/share.counters.test.ts`) and `T036` (`server/tests/api/shares.api.test.ts`)
+- `T030` (full suite run) → every phase gate from `T021` onward
+- `T032` → `T036` (`server/tests/api/shares.api.test.ts`, four share endpoints asserted against the shapes returned by the server)
+- `T033` → `T042` (`server/tests/model/post.feed.test.ts`) and `T044` (`server/tests/api/posts.feed.api.test.ts`, asserting `type` and `is_shared` at both model and API layers)
+- `T034` (feed latency p95 benchmark) remains manual.
+
+**Implemented vs. documented differences**: Self-share returns `422` (not `409`), the is-shared endpoint returns `isShared`, and pagination fields are `hasMore`, `nextCursor`, and `previousCursor` whereas `contracts/shares-api.md` specifies `has_more`, `next_cursor`, and `previous_cursor`; updating `contracts/shares-api.md` is tracked as a follow-up (`O4`).

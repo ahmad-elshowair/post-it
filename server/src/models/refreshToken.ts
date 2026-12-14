@@ -4,20 +4,16 @@ import { RefreshToken } from '../types/refreshToken.js';
 
 class RefreshTokenModel {
   async createToken(userId: string, fingerprintHash: string, expiresAt: Date): Promise<string> {
-    // connect to the database
     const connection = await pool.connect();
     try {
       await connection.query('BEGIN');
-      // create token query
       const sql =
         'INSERT INTO refresh_tokens (user_id, fingerprint_hash, expires_at) VALUES($1, $2, $3) RETURNING *';
 
       const values = [userId, fingerprintHash, expiresAt];
 
-      // insert token data
       const result: QueryResult<RefreshToken> = await connection.query(sql, values);
       await connection.query('COMMIT');
-      // return token
       return result.rows[0].token_id;
     } catch (error) {
       await connection.query('ROLLBACK');
@@ -59,12 +55,10 @@ class RefreshTokenModel {
     newFingerprintHash: string,
     expiresAt: Date,
   ): Promise<string> {
-    // connect to the database
     const connection = await pool.connect();
     try {
       await connection.query('BEGIN');
 
-      // rotate token query
       const sql = `
         UPDATE refresh_tokens
         SET is_revoked = true, revoked_at = $1
@@ -75,14 +69,10 @@ class RefreshTokenModel {
 
       await connection.query(sql, values);
 
-      // Create new token
       const newTokenId = await this.createToken(userId, newFingerprintHash, expiresAt);
-      // Commit transaction
       await connection.query('COMMIT');
-      // return token
       return newTokenId;
     } catch (error) {
-      // Rollback transaction on error.
       await connection.query('ROLLBACK');
       console.error('error rotating refresh token', error);
       throw new Error(`rotate refresh token model error: ${(error as Error).message}`, {
@@ -107,7 +97,6 @@ class RefreshTokenModel {
 
       await connection.query('COMMIT');
 
-      // Return the number of revoked tokens
       return result.rowCount;
     } catch (error) {
       await connection.query('ROLLBACK');
@@ -120,8 +109,7 @@ class RefreshTokenModel {
     }
   }
 
-  // Cleans up expired tokens to maintain database performance.
-
+  // Deletes tokens expired for more than 7 days to preserve a short audit window.
   async removeExpiredTokens(): Promise<number | null> {
     const connection = await pool.connect();
     try {
@@ -138,7 +126,6 @@ class RefreshTokenModel {
 
       await connection.query('COMMIT');
 
-      // Return the number of deleted tokens
       return result.rowCount;
     } catch (error) {
       await connection.query('ROLLBACK');

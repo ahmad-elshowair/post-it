@@ -7,10 +7,16 @@ import express from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SerializedError, TaskOptions, TestModuleState, TestResult } from 'vitest/node';
 import type { Request, Response } from 'express';
-import { assertTestDatabaseName, isTestDatabaseName } from '../utilities/testDatabase.js';
-import { COVERAGE_THRESHOLDS, MEASURED_SETS, findMissingMeasuredFiles } from './coverageSets.js';
-import { failClosedReporter, findUnexecutedTests } from './failClosedReporter.js';
-import fakeClient, { redisFake } from './fakes/redis.js';
+import { assertTestDatabaseName, isTestDatabaseName } from '../../src/utilities/testDatabase.js';
+import {
+  COVERAGE_THRESHOLDS,
+  MEASURED_SETS,
+  findMissingMeasuredFiles,
+} from '../helpers/coverageSets.js';
+import { resetDatabase } from '../helpers/db.js';
+import { failClosedReporter, findUnexecutedTests } from '../helpers/failClosedReporter.js';
+import fakeClient, { redisFake } from '../helpers/fakes/redis.js';
+import type { TResetTarget } from '../helpers/types.js';
 
 // ───── THE DATABASE NAME RULE ──────────────────────────────
 
@@ -40,7 +46,6 @@ describe('the test database rule', () => {
 
 // Every case loads its module again, so it reads the environment of its own run and not of an earlier import.
 describe('the test-mode seams of the production modules', () => {
-  // Holds nothing a real request has: a property read from it or written to it is only recorded.
   const recordingTarget = <T extends object>(): { target: T; touches: string[] } => {
     const touches: string[] = [];
     const record = (trap: string, property: string | symbol): void => {
@@ -92,7 +97,7 @@ describe('the test-mode seams of the production modules', () => {
     vi.stubEnv('PG_DATABASE', 'post_it_shell_sentinel');
     vi.resetModules();
 
-    const config = (await import('../configs/config.js')).default;
+    const config = (await import('../../src/configs/config.js')).default;
 
     expect({
       pg_port: config.pg_port,
@@ -114,7 +119,7 @@ describe('the test-mode seams of the production modules', () => {
     vi.resetModules();
 
     // The pool itself is kept out of the assertions: a failure would print its options, which hold how to connect.
-    const outcome = await import('../database/pool.js').then(
+    const outcome = await import('../../src/database/pool.js').then(
       () => 'the pool module loaded',
       (error: unknown) => error,
     );
@@ -127,7 +132,7 @@ describe('the test-mode seams of the production modules', () => {
     vi.stubEnv('TEST_PG_DATABASE', 'post_it_sentinel_test');
     vi.resetModules();
 
-    const pool = (await import('../database/pool.js')).default;
+    const pool = (await import('../../src/database/pool.js')).default;
 
     expect(pool.options.database).toBe('post_it_sentinel_test');
 
@@ -137,7 +142,7 @@ describe('the test-mode seams of the production modules', () => {
   it('a limiter built by createRateLimiter lets the request through and touches neither side of it', async () => {
     vi.resetModules();
 
-    const { createRateLimiter } = await import('../middlewares/rateLimiter.js');
+    const { createRateLimiter } = await import('../../src/middlewares/rateLimiter.js');
     const buildOptions = vi.fn(() => {
       throw new Error('test mode must not build the options of a limiter');
     });
@@ -157,7 +162,7 @@ describe('the test-mode seams of the production modules', () => {
     vi.resetModules();
 
     // Loaded here, after the reset, so that the application would import this very instance.
-    const scheduledTasks = await import('../utilities/scheduledTasks.js');
+    const scheduledTasks = await import('../../src/utilities/scheduledTasks.js');
 
     // Each spy refuses instead of recording a call to report: the arguments of a real call are values of the
     // environment, such as the port, and must not reach the output.
@@ -174,12 +179,12 @@ describe('the test-mode seams of the production modules', () => {
       refuse('started the link preview eviction'),
     );
 
-    // The spies watch four calls. The state is read too, so that a job started by any other call is caught, and so
-    // is a handler added with addListener(), which never passes through on().
+    // The state is read as well, so that a job started by any other call is caught, and so is a handler added
+    // with addListener(), which never passes through on().
     const scheduledBefore = cron.getTasks().size;
     const listenersBefore = listenerCounts();
 
-    await expect(import('../app.js')).resolves.toBeDefined();
+    await expect(import('../../src/app.js')).resolves.toBeDefined();
 
     expect(cron.getTasks().size).toBe(scheduledBefore);
     expect(listenerCounts()).toEqual(listenersBefore);
@@ -198,7 +203,7 @@ it('the suite setup tests run in the setup project, before every other file', (c
 // The client is this file's own import of the fake, not a fresh one: a case that reset the modules before this one
 // makes a fresh import a new instance, while the replaced module keeps the instance the setup file handed out.
 it('every importer of the Redis module receives the fake client itself, never a copy', async () => {
-  const replaced = await import('../database/redis.js');
+  const replaced = await import('../../src/database/redis.js');
 
   expect(
     replaced.default,
@@ -216,7 +221,7 @@ it('every importer of the Redis module receives the fake client itself, never a 
 // The language and the test tools look up `then` and `toJSON` on any object. A throwing stub under either name
 // goes off inside the message of a failed assertion that prints the client, and hides the failure that printed it.
 it('an unknown command of the fake client throws by name, and no other lookup does', async () => {
-  const fake = await import('./fakes/redis.js');
+  const fake = await import('../helpers/fakes/redis.js');
   const scanStream = Reflect.get(fake.default, 'scanStream') as () => never;
 
   expect(() => scanStream()).toThrow('redisFake does not implement "scanStream"');
@@ -373,28 +378,37 @@ describe('the last lines of a failed run', () => {
 
 // ───── THE LAYOUT OF THE TEST FILES ON DISK ──────────────────────────────
 
-const MODEL_DIRECTORY = 'src/models/';
-const API_TEST_SUFFIX = '.api.test.ts';
-const SUITE_TEST_FILE = 'src/test/suite.test.ts';
+const MODEL_DIRECTORY = 'tests/model/';
+const API_DIRECTORY = 'tests/api/';
+const UNIT_DIRECTORY = 'tests/unit/';
+const SUITE_TEST_FILE = 'tests/setup/suite.test.ts';
 
-/** List every TypeScript file under src/, as a path from server/ written with forward slashes. */
-const listSourceFiles = (): string[] =>
-  readdirSync('src', { recursive: true, encoding: 'utf8' })
-    .map((entry) => `src/${entry.split(sep).join('/')}`)
+// Returns paths relative to server/ written with forward slashes.
+const listFilesIn = (directory: string): string[] =>
+  readdirSync(directory, { recursive: true, encoding: 'utf8' })
+    .map((entry) => `${directory}/${entry.split(sep).join('/')}`)
     .filter((file) => file.endsWith('.ts'));
 
 const isDatabaseTestFile = (file: string): boolean =>
-  (file.startsWith(MODEL_DIRECTORY) && file.endsWith('.test.ts')) || file.endsWith(API_TEST_SUFFIX);
+  (file.startsWith(MODEL_DIRECTORY) || file.startsWith(API_DIRECTORY)) && file.endsWith('.test.ts');
 
 describe('the layout of the test files', () => {
-  it('names every file under src/ that ends in .spec.ts, because only *.test.ts is collected', () => {
-    const specFiles = listSourceFiles().filter((file) => file.endsWith('.spec.ts'));
+  it('names every file under src/ or tests/ that ends in .spec.ts, because only *.test.ts is collected', () => {
+    const specFiles = [...listFilesIn('src'), ...listFilesIn('tests')].filter((file) =>
+      file.endsWith('.spec.ts'),
+    );
 
     expect(specFiles, 'the runner collects *.test.ts only; rename each file').toEqual([]);
   });
 
+  it('names every test file left under src/, because all tests live under tests/', () => {
+    const strayTests = listFilesIn('src').filter((file) => file.endsWith('.test.ts'));
+
+    expect(strayTests, 'move every *.test.ts file into tests/').toEqual([]);
+  });
+
   it('names every model and API test file that does not call useTestDatabase()', () => {
-    const withoutReset = listSourceFiles()
+    const withoutReset = listFilesIn('tests')
       .filter(isDatabaseTestFile)
       .filter((file) => !readFileSync(file, 'utf8').includes('useTestDatabase('));
 
@@ -407,18 +421,25 @@ describe('the layout of the test files', () => {
   // This file is the one exception: its own case imports the pool to prove that the guard refuses it.
   it('names every other test file that imports the pool', () => {
     const poolSpecifier = /['"][^'"]*database\/pool(?:\.js)?['"]/;
-    const importers = listSourceFiles()
+    const importers = listFilesIn('tests')
       .filter((file) => file.endsWith('.test.ts'))
       .filter((file) => !isDatabaseTestFile(file) && file !== SUITE_TEST_FILE)
       .filter((file) => poolSpecifier.test(readFileSync(file, 'utf8')));
 
     expect(importers, 'only a model or API test may import the pool').toEqual([]);
   });
+
+  it('each test layer (model, api, unit) holds at least one test file', () => {
+    const allTests = listFilesIn('tests').filter((file) => file.endsWith('.test.ts'));
+
+    expect(allTests.some((file) => file.startsWith(MODEL_DIRECTORY))).toBe(true);
+    expect(allTests.some((file) => file.startsWith(API_DIRECTORY))).toBe(true);
+    expect(allTests.some((file) => file.startsWith(UNIT_DIRECTORY))).toBe(true);
+  });
 });
 
 // ───── THE MIGRATION ENVIRONMENT OF THE TEST DATABASE ──────────────────────────────
 
-/** The environments of database.json, keyed by name. */
 type TDatabaseEnvironments = Record<string, Record<string, unknown>>;
 
 describe('the test environment of database.json', () => {
@@ -504,5 +525,20 @@ describe('the measured sets', () => {
       ]);
       expect(MEASURED_SETS.map((set) => set.threshold)).toContain(entry.statements);
     }
+  });
+});
+
+// ───── THE DATABASE RESET GUARD ──────────────────────────────
+
+describe('the database reset guard', () => {
+  it('refuses to truncate a database whose name lacks the _test suffix before issuing any query', async () => {
+    const query = vi.fn();
+    const target: TResetTarget = {
+      options: { database: 'post_it' },
+      query: query as unknown as TResetTarget['query'],
+    };
+
+    await expect(resetDatabase(target)).rejects.toThrow('post_it');
+    expect(query).not.toHaveBeenCalled();
   });
 });

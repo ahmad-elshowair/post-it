@@ -1,6 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { Client, DatabaseError } from 'pg';
-import { assertTestDatabaseName } from '../utilities/testDatabase.js';
+import { assertTestDatabaseName } from '../../src/utilities/testDatabase.js';
 import type { TPreflightProblem, TTestDatabaseSettings } from './types.js';
 
 // The preflight only looks: it never creates, migrates or repairs anything.

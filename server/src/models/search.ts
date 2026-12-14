@@ -9,9 +9,6 @@ type CursorData = {
 };
 
 class SearchModel {
-  /**
-   * Decode composite cursor from Base64 JSON
-   */
   private decodeCursor(cursor: string): CursorData {
     try {
       const decoded = JSON.parse(Buffer.from(cursor, 'base64').toString('utf-8'));
@@ -26,13 +23,8 @@ class SearchModel {
   }
 
   /**
-   * Search posts by keywords using PostgreSQL full-text search
-   * @param userId - authenticated user ID for interaction state
-   * @param query - search query string
-   * @param limit - max results (fetches limit + 1 for hasMore detection)
-   * @param cursor - Base64-encoded composite cursor (rank + post_id)
-   * @param direction - pagination direction
-   * @returns search results with rank for internal sorting
+   * Full-text post search ranked by `ts_rank`; expects `limit` already +1 from caller for `hasMore`.
+   * @param cursor - Base64 composite `(rank, post_id)` cursor
    */
   async search(
     userId: string,
@@ -106,9 +98,6 @@ class SearchModel {
     }
   }
 
-  /**
-   * Encode composite cursor as Base64 JSON
-   */
   encodeCursor(rank: number, post_id: string): string {
     return Buffer.from(JSON.stringify({ rank, post_id })).toString('base64');
   }

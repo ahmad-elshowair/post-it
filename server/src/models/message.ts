@@ -11,6 +11,7 @@ import {
   TMessage,
 } from '../types/message.js';
 import { AppError } from '../utilities/appError.js';
+import { decodeCompositeCursor, encodeCompositeCursor } from '../utilities/messageCursor.js';
 import { classifyPgError } from '../utilities/pgError.js';
 import { shutdownController } from '../utilities/shutdown.js';
 import { withRetry } from '../utilities/withRetry.js';
@@ -20,41 +21,6 @@ import { withRetry } from '../utilities/withRetry.js';
 const DEFAULT_CONVERSATION_LIMIT = 20;
 const MAX_CONVERSATION_LIMIT = 50;
 const CONTENT_PREVIEW_MAX_LEN = 120;
-
-type TCompositeCursor = {
-  ts: string;
-  id: string;
-};
-
-function encodeCompositeCursor(ts: string, id: string): string {
-  return Buffer.from(JSON.stringify({ ts, id }), 'utf8').toString('base64url');
-}
-
-function decodeCompositeCursor(rawCursor: string): TCompositeCursor {
-  try {
-    const decoded = Buffer.from(rawCursor, 'base64url').toString('utf8');
-    const parsed: unknown = JSON.parse(decoded);
-    if (
-      typeof parsed !== 'object' ||
-      parsed === null ||
-      typeof (parsed as { ts?: unknown }).ts !== 'string' ||
-      typeof (parsed as { id?: unknown }).id !== 'string'
-    ) {
-      throw new AppError('Invalid pagination cursor', 400);
-    }
-
-    const { ts, id } = parsed as TCompositeCursor;
-    if (!ts || !id || Number.isNaN(Date.parse(ts))) {
-      throw new AppError('Invalid pagination cursor', 400);
-    }
-    return { ts, id };
-  } catch (error) {
-    if (error instanceof AppError) {
-      throw error;
-    }
-    throw new AppError('Invalid pagination cursor', 400, true, { cause: error });
-  }
-}
 
 function formatContentPreview(content: string): string {
   return content.length > CONTENT_PREVIEW_MAX_LEN
@@ -977,7 +943,6 @@ export default class MessageModel {
    * deleting an unread incoming message, and refreshes `last_visible_message_id` (clearing it
    * to `NULL` so empty threads disappear from the caller's inbox).
    *
-   * @returns Confirmation `{ messageId, deleted: true }`
    * @throws AppError `404` when missing, or `403` when caller is neither sender nor recipient
    */
   async softDeleteMessage(
@@ -1314,7 +1279,6 @@ export default class MessageModel {
    * Idempotently block a target user from exchanging future DMs with `blockerId` while
    * preserving existing message history.
    *
-   * @returns Confirmation `{ blockedUserId, blocked: true }`
    * @throws AppError `422` on self-block, or `404` if target user does not exist
    */
   async blockUser(
@@ -1347,8 +1311,6 @@ export default class MessageModel {
 
   /**
    * Idempotently remove a DM block while preserving existing message history and inbox routing state.
-   *
-   * @returns Confirmation `{ blockedUserId, blocked: false }`
    */
   async unblockUser(
     blockerId: string,

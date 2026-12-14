@@ -90,10 +90,10 @@ Phase A1 of the plan is proven by 4.3 to 4.6, 4.8 and 12.6: nothing may touch a 
 ### 4.1 The gate
 
 ```bash
-pnpm run typecheck && pnpm run lint && pnpm run prettier:check && pnpm test
+pnpm run typecheck && pnpm exec tsc --noEmit -p tsconfig.json && pnpm run lint && pnpm run prettier:check && pnpm test
 ```
 
-All four exit 0. The run ends with a `Test Files` line and a `Tests` line that count passes only: no `skipped`, no `todo`, and the process returns to the prompt by itself.
+All five exit 0. The run ends with a `Test Files` line and a `Tests` line that count passes only: no `skipped`, no `todo`, and the process returns to the prompt by itself.
 
 ### 4.2 What the smoke path proves
 
@@ -236,11 +236,11 @@ The log shows `Server is running on <BASE_URL><PORT>`; the colon before the port
 
 | File | Proves |
 |---|---|
-| `src/utilities/pagination.test.ts` | FR-034: defaults, the limit-plus-one probe, `hasMore`, cursors at the page boundary |
-| `src/models/share.test.ts` | FR-019: repost, quote, duplicate, self-share `23514`, missing post `23503`, unshare, idempotent unshare, re-share, `isShared`, who-shared pages |
-| `src/models/share.counters.test.ts` | FR-020: 100 concurrent shares end at exactly 100; concurrent unshares end at exactly 0; never negative; a deleted sharer's posts and a deleted original |
-| `src/controllers/shares.api.test.ts` | FR-030, and the 100-request concurrency check of spec 011's T035 |
-| `src/middlewares/idempotency.api.test.ts` | FR-032: replay, invalid key, the `GET` and `DELETE` guard on a small application, `409`, fail-open through each of the two switches; and 30 rapid requests with no `429` |
+| `tests/unit/pagination.test.ts` | FR-034: defaults, the limit-plus-one probe, `hasMore`, cursors at the page boundary |
+| `tests/model/share.test.ts` | FR-019: repost, quote, duplicate, self-share `23514`, missing post `23503`, unshare, idempotent unshare, re-share, `isShared`, who-shared pages |
+| `tests/model/share.counters.test.ts` | FR-020: 100 concurrent shares end at exactly 100; concurrent unshares end at exactly 0; never negative; a deleted sharer's posts and a deleted original |
+| `tests/api/shares.api.test.ts` | FR-030, and the 100-request concurrency check of spec 011's T035 |
+| `tests/api/idempotency.api.test.ts` | FR-032: replay, invalid key, the `GET` and `DELETE` guard on a small application, `409`, fail-open through each of the two switches; and 30 rapid requests with no `429` |
 
 3. Fault 1 of section 11 fails this gate, and the gate passes again once the fault is reverted.
 
@@ -253,10 +253,10 @@ The tasks spec 011 left open are closed here: T013, T014, T016, T017, T018, T020
 
 | File | Proves |
 |---|---|
-| `src/utilities/activityCursor.test.ts` | FR-034: lossless round trip, malformed input, millisecond precision |
-| `src/models/post.feed.test.ts` | FR-021: interleaving, item type, sharer attribution, per-viewer state, followed authors only, ten pages and more, items that share a timestamp, `index()` excludes shares |
-| `src/models/timestamps.pin.test.ts` | FR-043a: records the two observations and restores UTC |
-| `src/controllers/posts.feed.api.test.ts` | FR-043c: both malformed shapes answer `400`; absent, empty and valid cursors answer `200` |
+| `tests/unit/activityCursor.test.ts` | FR-034: lossless round trip, malformed input, millisecond precision |
+| `tests/model/post.feed.test.ts` | FR-021: interleaving, item type, sharer attribution, per-viewer state, followed authors only, ten pages and more, items that share a timestamp, `index()` excludes shares |
+| `tests/model/timestamps.pin.test.ts` | FR-043a: records the two observations and restores UTC |
+| `tests/api/posts.feed.api.test.ts` | FR-043c: both malformed shapes answer `400`; absent, empty and valid cursors answer `200` |
 
 3. Faults 2 and 6 of section 11 fail this gate.
 4. `pnpm test` passes under the three `TZ` values of 4.4 (FR-035).
@@ -270,9 +270,9 @@ The tasks spec 011 left open are closed here: T026, T027, T028 and T033. T033 wa
 
 | File | Proves |
 |---|---|
-| `src/models/like.test.ts`, `src/models/bookmark.test.ts` | FR-022: add and remove, idempotency, counters after every toggle and under concurrent toggles, list pagination, `isLiked`, `isBookmarked` |
-| `src/models/onConflict.test.ts` | FR-024: shares, likes, bookmarks, blocks and conversation-state upserts, sequentially and concurrently |
-| `src/models/staleCounts.pin.test.ts` | FR-043b: records each stale count after a cascade delete |
+| `tests/model/like.test.ts`, `tests/model/bookmark.test.ts` | FR-022: add and remove, idempotency, counters after every toggle and under concurrent toggles, list pagination, `isLiked`, `isBookmarked` |
+| `tests/model/onConflict.test.ts` | FR-024: shares, likes, bookmarks, blocks and conversation-state upserts, sequentially and concurrently |
+| `tests/model/staleCounts.pin.test.ts` | FR-043b: records each stale count after a cascade delete |
 
 3. The pin test's name says it records a known gap. It changes no production code.
 
@@ -283,9 +283,9 @@ The tasks spec 011 left open are closed here: T026, T027, T028 and T033. T033 wa
 
 | File | Proves |
 |---|---|
-| `src/utilities/pgError.test.ts` | FR-034: every mapping, the cause-chain walk, metadata extraction |
-| `src/models/errorPropagation.test.ts` | FR-025: a database error leaves the model with the original error as its `cause` |
-| `src/middlewares/error.api.test.ts` | FR-025: both producers, mapped, transient and unmapped codes, no database detail in any body |
+| `tests/unit/pgError.test.ts` | FR-034: every mapping, the cause-chain walk, metadata extraction |
+| `tests/model/errorPropagation.test.ts` | FR-025: a database error leaves the model with the original error as its `cause` |
+| `tests/api/error.api.test.ts` | FR-025: both producers, mapped, transient and unmapped codes, no database detail in any body |
 
 3. Faults 3 and 4 of section 11 fail this gate.
 
@@ -296,14 +296,14 @@ The tasks spec 011 left open are closed here: T026, T027, T028 and T033. T033 wa
 
 | File | Proves |
 |---|---|
-| `src/utilities/messageCursor.test.ts` | FR-034: round trip, malformed input, microsecond precision |
-| `src/utilities/ssrfGuard.test.ts` | FR-034: every blocked range, public addresses, unparseable input, zone IDs |
-| `src/utilities/uploadValidation.test.ts` | FR-034: folders, traversal, magic bytes, spoofed images |
-| `src/utilities/extractHashtags.test.ts` | FR-034: the one utility that belongs to no risk area |
-| `src/models/message.send.test.ts`, `message.conversations.test.ts`, `message.history.test.ts`, `message.read.test.ts`, `message.delete.test.ts`, `message.requests.test.ts`, `message.blocks.test.ts`, `message.deletedUser.test.ts` | FR-023 |
-| `src/controllers/message.api.test.ts` | FR-031 |
+| `tests/unit/messageCursor.test.ts` | FR-034: round trip, malformed input, microsecond precision |
+| `tests/unit/ssrfGuard.test.ts` | FR-034: every blocked range, public addresses, unparseable input, zone IDs |
+| `tests/unit/uploadValidation.test.ts` | FR-034: folders, traversal, magic bytes, spoofed images |
+| `tests/unit/extractHashtags.test.ts` | FR-034: the one utility that belongs to no risk area |
+| `tests/model/message.send.test.ts`, `message.conversations.test.ts`, `message.history.test.ts`, `message.read.test.ts`, `message.delete.test.ts`, `message.requests.test.ts`, `message.blocks.test.ts`, `message.deletedUser.test.ts` | FR-023 |
+| `tests/api/message.api.test.ts` | FR-031 |
 
-3. No outbound request (FR-015): turn the computer's network off, run `pnpm test src/controllers/message.api.test.ts`, then turn it back on. Exit 0.
+3. No outbound request (FR-015): turn the computer's network off, run `pnpm test tests/api/message.api.test.ts`, then turn it back on. Exit 0.
 4. The digest of `server/storage` in 4.7 is unchanged (FR-014).
 
 The manual gate checks spec 012 left are closed here: T027, T035 and T039, and the account-deletion check. T040 is a benchmark and stays manual.
@@ -328,7 +328,7 @@ Every other file under `src/` is also in the report, at whatever it measures, wi
 
 ### 10.2 A shortfall fails the check (SC-006) and the ratchet holds (FR-038, SC-009)
 
-Change the models baseline in `src/test/coverageSets.ts` from `80` to `100` and run `pnpm run test:coverage`. Non-zero, with one line per file and measure that falls short, for example:
+Change the models baseline in `tests/helpers/coverageSets.ts` from `80` to `100` and run `pnpm run test:coverage`. Non-zero, with one line per file and measure that falls short, for example:
 
 ```text
 Coverage for branches (72.1%) does not meet "src/models/{share,like,bookmark,message}.ts" threshold (100%) for src/models/message.ts
@@ -337,7 +337,7 @@ Coverage for branches (72.1%) does not meet "src/models/{share,like,bookmark,mes
 Restore `80`. Then confirm that the committed history of that file only ever raised a number or added a file:
 
 ```bash
-git log -p -- src/test/coverageSets.ts
+git log -p -- tests/helpers/coverageSets.ts
 ```
 
 ### 10.3 Documentation (FR-040, SC-009)
@@ -355,13 +355,13 @@ Run this after the phase is committed, so that `git restore <file>` undoes a fau
 
 | # | Fault | Apply | Fails | Revert |
 |---|---|---|---|---|
-| 1 | The share counter is no longer raised | `psql -d post_it_test -c "ALTER TABLE shares DISABLE TRIGGER trg_maintain_share_count_on_insert"` | `src/models/share.counters.test.ts`, `src/models/share.test.ts` | `… ENABLE TRIGGER trg_maintain_share_count_on_insert` |
-| 2 | The feed loses its tie-breaker | In `PostModel.feed()` in `src/models/post.ts`, delete the `OR` branch that compares the post id when two timestamps are equal | `src/models/post.feed.test.ts`, on the cases that share a timestamp | `git restore src/models/post.ts` |
-| 3 | Classification stops walking the cause chain | In `src/utilities/pgError.ts`, make the function that walks `cause` return the error it was given | `src/utilities/pgError.test.ts`, `src/middlewares/error.api.test.ts` | `git restore src/utilities/pgError.ts` |
-| 4 | A status mapping changes | In the same file, map `23503` to `404` instead of `400` | `src/utilities/pgError.test.ts`, `src/middlewares/error.api.test.ts` | `git restore src/utilities/pgError.ts` |
-| 5 | The pool stops checking the name | In `src/database/pool.ts`, delete the line that calls the guard | `src/test/suite.test.ts` | `git restore src/database/pool.ts` |
-| 6 | The feed stops validating the cursor | In `src/routes/apis/posts.routes.ts`, remove `activityCursorValidator` from the `/feed` route | `src/controllers/posts.feed.api.test.ts` | `git restore src/routes/apis/posts.routes.ts` |
-| 7 | A project pattern stops matching its files | In `src/test/runnerConfig.ts`, change the model pattern from `src/models/**` to `src/model/**` | Every model test file, `src/models/reset.test.ts` first: `uses the database but runs in project "unit"`. The files were collected by the catch-all project instead, and `useTestDatabase()` refused each one | `git restore src/test/runnerConfig.ts` |
+| 1 | The share counter is no longer raised | `psql -d post_it_test -c "ALTER TABLE shares DISABLE TRIGGER trg_maintain_share_count_on_insert"` | `tests/model/share.counters.test.ts`, `tests/model/share.test.ts` | `… ENABLE TRIGGER trg_maintain_share_count_on_insert` |
+| 2 | The feed loses its tie-breaker | In `PostModel.feed()` in `src/models/post.ts`, delete the `OR` branch that compares the post id when two timestamps are equal | `tests/model/post.feed.test.ts`, on the cases that share a timestamp | `git restore src/models/post.ts` |
+| 3 | Classification stops walking the cause chain | In `src/utilities/pgError.ts`, make the function that walks `cause` return the error it was given | `tests/unit/pgError.test.ts`, `tests/api/error.api.test.ts` | `git restore src/utilities/pgError.ts` |
+| 4 | A status mapping changes | In the same file, map `23503` to `404` instead of `400` | `tests/unit/pgError.test.ts`, `tests/api/error.api.test.ts` | `git restore src/utilities/pgError.ts` |
+| 5 | The pool stops checking the name | In `src/database/pool.ts`, delete the line that calls the guard | `tests/setup/suite.test.ts` | `git restore src/database/pool.ts` |
+| 6 | The feed stops validating the cursor | In `src/routes/apis/posts.routes.ts`, remove `activityCursorValidator` from the `/feed` route | `tests/api/posts.feed.api.test.ts` | `git restore src/routes/apis/posts.routes.ts` |
+| 7 | A project pattern stops matching its files | In `tests/helpers/runnerConfig.ts`, change the model pattern from `tests/model/**` to `tests/models/**` | Every model test file, `tests/model/reset.test.ts` first: `uses the database but runs in project "unit"`. The files were collected by the catch-all project instead, and `useTestDatabase()` refused each one | `git restore tests/helpers/runnerConfig.ts` |
 
 A fault that the suite does not catch is a hole in the tests. Write the missing test before going on.
 
@@ -388,7 +388,7 @@ One line only, and it is `10 <non-zero>`. The cases are: one failing test, one s
 ### 12.3 Every file passes alone
 
 ```bash
-for f in $(git ls-files -co --exclude-standard -- ':(glob)src/**/*.test.ts'); do pnpm test "$f" > /dev/null 2>&1 || echo "FAILED alone: $f"; done; echo "done"
+for f in $(git ls-files -co --exclude-standard -- ':(glob)tests/**/*.test.ts'); do pnpm test "$f" > /dev/null 2>&1 || echo "FAILED alone: $f"; done; echo "done"
 ```
 
 Only `done` is printed.

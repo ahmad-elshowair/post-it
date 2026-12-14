@@ -210,3 +210,15 @@ Task T011: Wire hourly LRU eviction cron in scheduledTasks.ts & index.ts (uses T
 | **Phase C** (Core DM Model, Controller & Routes) | `T014`–`T035` |
 | **Phase D** (Blocks, Requests & Account Deletion) | `T036`–`T039` |
 | **Phase E** (Scale Benchmarks & Final Quality Gate) | `T040`–`T042` |
+
+
+---
+
+## Closing Note — Automated by Spec `014-testing` (FR-041)
+
+The manual verification checks from this spec were automated in `specs/014-testing/tasks.md` (existing checkboxes above are left unchanged):
+
+- `T027` → `T065` (`server/tests/model/message.history.test.ts`), `T066` (`server/tests/model/message.read.test.ts`), and `T071` (`server/tests/api/message.api.test.ts`)
+- `T035` → `T067` (`server/tests/model/message.delete.test.ts`) and `T071` (`server/tests/api/message.api.test.ts`)
+- `T039` and the account-deletion check → `T068` (`server/tests/model/message.requests.test.ts`), `T069` (`server/tests/model/message.blocks.test.ts`), `T070` (`server/tests/model/message.deletedUser.test.ts`), and `T071` (`server/tests/api/message.api.test.ts`)
+- `T040` (scale `EXPLAIN ANALYZE` benchmark) remains manual.

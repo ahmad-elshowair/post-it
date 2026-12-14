@@ -5,15 +5,15 @@ import { failClosedReporter } from './failClosedReporter.js';
 
 // ───── TEST RUNNER CONFIG ──────────────────────────────
 
-// The `test` object of vitest.config.ts, kept under src/ so that the type check, lint and prettier cover it.
+// The `test` object of vitest.config.ts, kept under tests/helpers/ so that the type check, lint and prettier cover it.
 
-export const SUITE_TEST_FILE = 'src/test/suite.test.ts' as const;
-export const MODEL_TEST_GLOB = 'src/models/**/*.test.ts' as const;
-export const API_TEST_GLOB = 'src/**/*.api.test.ts' as const;
+export const SUITE_TEST_FILE = 'tests/setup/suite.test.ts' as const;
+export const MODEL_TEST_GLOB = 'tests/model/**/*.test.ts' as const;
+export const API_TEST_GLOB = 'tests/api/**/*.test.ts' as const;
 
-const ANY_TEST_GLOB = 'src/**/*.test.ts';
-const SETUP_FILE = './src/test/setup.ts';
-const GLOBAL_SETUP_FILE = './src/test/globalSetup.ts';
+const ANY_TEST_GLOB = 'tests/**/*.test.ts';
+const SETUP_FILE = './tests/helpers/setup.ts';
+const GLOBAL_SETUP_FILE = './tests/helpers/globalSetup.ts';
 
 // `unit` takes every test file the other three do not, so a test file that no project collects cannot exist.
 // The two projects that use the database run their files one at a time.
@@ -57,7 +57,7 @@ export const testConfig: TestUserConfig = {
   coverage: {
     provider: 'v8',
     include: ['src/**/*.ts'],
-    exclude: ['src/test/**', 'src/**/*.test.ts'],
+    exclude: ['src/**/*.test.ts'],
     thresholds: COVERAGE_THRESHOLDS,
   },
 };

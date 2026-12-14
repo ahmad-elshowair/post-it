@@ -3,13 +3,6 @@ import db from '../database/pool.js';
 import { TFollowers, TFollowings } from '../types/follow.js';
 
 export default class FollowModel {
-  /**
-   * Check if a user is following another user.
-   * @param {string} following_id
-   * @param {string} followed_id
-   * @returns {Promise<{ is_following: boolean }>}
-   * @throws {Error} Error if required fields are missing or operation fails
-   */
   async isFollowing(following_id: string, followed_id: string): Promise<{ is_following: boolean }> {
     if (!following_id || !followed_id) {
       throw new Error('Missing required fields: following_id and followed_id are required');
@@ -39,13 +32,7 @@ export default class FollowModel {
     }
   }
 
-  /**
-   * Follow a user.
-   * @param {string} user_id_following
-   * @param {string} user_id_followed
-   * @returns {Promise<{ message: string }>}
-   * @throws {Error} Error if required fields are missing or operation fails
-   */
+  /** Idempotent via `ON CONFLICT DO NOTHING`; increments follower/following counts only on insert. */
   async follow(
     user_id_following: string,
     user_id_followed: string,
@@ -90,13 +77,7 @@ export default class FollowModel {
     }
   }
 
-  /**
-   * Unfollow a user.
-   * @param {string} user_id_following
-   * @param {string} user_id_followed
-   * @returns {Promise<{ message: string }>}
-   * @throws {Error} Error if required fields are missing or operation fails
-   */
+  /** Decrements follower/following counts (clamped at 0) only when a row is deleted. */
   async unFollow(
     user_id_following: string,
     user_id_followed: string,
@@ -140,12 +121,6 @@ export default class FollowModel {
     }
   }
 
-  /**
-   * Get the number of users a user is following.
-   * @param {string} user_id .
-   * @returns {Promise<number>}
-   * @throws {Error} Error if required fields are missing or operation fails
-   */
   async getNumberOfFollowings(user_id: string): Promise<number> {
     if (!user_id) {
       throw new Error('Missing required fields: user_id is required');
@@ -174,12 +149,6 @@ export default class FollowModel {
     }
   }
 
-  /**
-   * Get the number of followers for a user.
-   * @param {string} user_id .
-   * @returns {Promise<number>}
-   * @throws {Error} Error if required fields are missing or operation fails
-   */
   async getNumberOfFollowers(user_id: string): Promise<number> {
     if (!user_id) {
       throw new Error('Missing required fields: user_id is required');
@@ -207,12 +176,7 @@ export default class FollowModel {
     }
   }
 
-  /**
-   * Get users that a user is following.
-   * @param {string} user_id .
-   * @returns {Promise<TFollowings[]>}
-   * @throws {Error} Error if required fields are missing or operation fails
-   */
+  /** @param cursor - `user_id` of the edge item from the previous page */
   async getFollowings(
     user_id: string,
     limit: number = 10,
@@ -260,7 +224,6 @@ export default class FollowModel {
       const result: QueryResult<TFollowings> = await connection.query(sql, params);
 
       const followings = result.rows;
-      // COMMIT TRANSACTION.
       await connection.query('COMMIT');
       return { followings };
     } catch (error) {
@@ -272,15 +235,7 @@ export default class FollowModel {
     }
   }
 
-  /**
-   * Get users that follow a user.
-   * @param {string} user_id .
-   * @param {number} limit .
-   * @param {string} cursor .
-   * @param {"next" | "previous"} direction .
-   * @returns {Promise<{ followers: TFollowers[] }>}
-   * @throws {Error} Error if required fields are missing or operation fails
-   */
+  /** @param cursor - `user_id` of the edge item from the previous page */
   async getFollowers(
     user_id: string,
     limit: number = 10,

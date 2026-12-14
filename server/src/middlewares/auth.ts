@@ -40,10 +40,8 @@ const authorizeUser = (req: ICustomRequest, res: Response, next: NextFunction) =
 
     const fingerprint = req.cookies[fingerprintName] || (req.headers['x-fingerprint'] as string);
 
-    if (decodedUser.fingerprint && fingerprint) {
-      const hashedFingerprint = hashFingerprint(fingerprint);
-
-      if (hashedFingerprint !== decodedUser.fingerprint) {
+    if (decodedUser.fingerprint) {
+      if (!fingerprint || hashFingerprint(fingerprint) !== decodedUser.fingerprint) {
         console.warn(`Potential token theft detected for user ID: ${decodedUser.id}`);
         return res.status(403).json({
           message: 'Authentication Failed',

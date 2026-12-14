@@ -20,7 +20,6 @@ class CommentModel {
         comment.parent_comment_id,
       ]);
 
-      // UPDATE POST COMMENT COUNT.
       await connection.query(
         `UPDATE posts SET number_of_comments = number_of_comments + 1 WHERE post_id = $1`,
         [comment.post_id],
@@ -73,7 +72,6 @@ class CommentModel {
     try {
       await connection.query('BEGIN');
 
-      // CHECK IF THE COMMENT EXISTS OR BELONGS TO THE USER.
       const checkCommentExist = await connection.query(
         `SELECT * FROM comments WHERE comment_id = $1 AND user_id = $2`,
         [comment_id, user_id],
@@ -90,7 +88,6 @@ class CommentModel {
 
       await connection.query(sql, [comment_id, user_id]);
 
-      // UPDATE POST COMMENT COUNT.
       await connection.query(
         `UPDATE posts SET number_of_comments = GREATEST(number_of_comments - 1, 0) WHERE post_id = $1`,
         [post_id],

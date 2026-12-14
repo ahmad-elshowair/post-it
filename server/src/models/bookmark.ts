@@ -3,12 +3,6 @@ import pool from '../database/pool.js';
 import { TBookmark } from '../types/bookmark.js';
 
 class BookmarkModel {
-  /**
-   * Validate required fields for a bookmark action.
-   * @param fields - key-value map of fields to validate
-   * @param fieldsNames - names of required fields
-   * @throws {Error} if any required fields are missing
-   */
   private validateRequiredFields(fields: Record<string, unknown>, fieldsNames: string[]): void {
     const missingFields = fieldsNames.filter((fieldName) => !fields[fieldName]);
     if (missingFields.length > 0) {
@@ -17,12 +11,8 @@ class BookmarkModel {
   }
 
   /**
-   * Toggle bookmark status for a post. Creates bookmark if absent, removes if present.
-   * @param userId - the authenticated user's ID
-   * @param postId - the post to bookmark/unbookmark
-   * @returns bookmark record on add, or confirmation on remove
-   * @throws {Error} if post not found or operation fails
-   * @route POST /api/bookmarks/:post_id
+   * Creates or removes a bookmark in a transaction and updates `posts.number_of_bookmarks` + `updated_at`.
+   * @throws if the post does not exist or required fields are missing
    */
   async toggle(
     userId: string,
@@ -127,12 +117,8 @@ class BookmarkModel {
   }
 
   /**
-   * Get paginated bookmarks for a user, ordered by most recently saved first.
-   * @param userId - the bookmark owner's ID
-   * @param limit - max results per page (already +1 for has_more detection)
-   * @param cursor - bookmark_id of the last item from previous page
-   * @param direction - pagination direction
-   * @returns array of bookmarks for the requesting user
+   * Ordered most-recently-saved first; expects `limit + 1` from caller for `hasMore` detection.
+   * @param cursor - `bookmark_id` from the edge of the previous page
    */
   async getUserBookmarks(
     userId: string,
@@ -201,12 +187,6 @@ class BookmarkModel {
     }
   }
 
-  /**
-   * Check if a user has bookmarked a specific post.
-   * @param userId - the authenticated user's ID
-   * @param postId - the post to check
-   * @returns whether the user has bookmarked the post
-   */
   async isBookmarked(userId: string, postId: string): Promise<{ isBookmarked: boolean }> {
     this.validateRequiredFields({ user_id: userId, post_id: postId }, ['user_id', 'post_id']);
 

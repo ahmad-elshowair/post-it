@@ -6,10 +6,7 @@ import { IPaginatedResult } from '../interfaces/IPagination.js';
 const MAX_JSON_BYTES = 10240;
 
 class AuditModel {
-  /**
-   * Truncate a JSON payload to fit within the byte limit.
-   * Removes keys from the end and adds a `_truncated` marker.
-   */
+  // Removes keys from the end and marks `_truncated: true` until serialized UTF-8 fits `byteLimit`.
   private truncateJsonPayload(
     payload: Record<string, unknown>,
     byteLimit: number,
@@ -32,12 +29,8 @@ class AuditModel {
   }
 
   /**
-   * INSERT an audit record using the provided client (joins caller's transaction).
-   * Validates required fields and truncates oversized JSON payloads.
-   * @param client - the database client from the caller's transaction
-   * @param params - audit event parameters
-   * @returns the inserted audit record
-   * @throws {Error} if required fields are empty or both previousValues/newValues are null
+   * Joins the caller's transaction (`client`) and truncates payloads exceeding `MAX_JSON_BYTES`.
+   * @throws if required fields are empty or both previousValues and newValues are null
    */
   async record(client: PoolClient, params: TAuditEmitParams): Promise<TAuditRecord> {
     const {
@@ -90,11 +83,7 @@ class AuditModel {
   }
 
   /**
-   * Query audit records with optional filters and cursor-based pagination.
-   * Uses parameterized IS NULL OR pattern for dynamic WHERE.
-   * Compound cursor via UUID subquery — caller passes a single UUID string.
-   * @param params - query filters and pagination options
-   * @returns paginated audit records
+   * Queries audit records with optional filters; compound cursor resolves `(created_at, id)` via UUID subquery.
    */
   async query(params: TAuditQueryParams): Promise<IPaginatedResult<TAuditRecord>> {
     const {

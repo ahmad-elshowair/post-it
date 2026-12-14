@@ -5,10 +5,6 @@ import { AppError } from '../utilities/appError.js';
 import { buildUpdateQuery } from '../utilities/build-update-query.js';
 
 class UserModel {
-  /**
-   * Get all users.
-   * @returns {Promise<TUser[]>}
-   */
   async index(): Promise<TUser[]> {
     const connection = await pool.connect();
     try {
@@ -26,13 +22,6 @@ class UserModel {
     }
   }
 
-  /**
-   * GET ALL USERS WITH PAGINATION
-   * @param limit limit
-   * @param cursor cursor
-   * @param direction direction
-   * @returns {Promise<{ users: TUser[] }>}
-   */
   async indexWithPagination(
     limit: number = 10,
     cursor: string,
@@ -74,12 +63,7 @@ class UserModel {
     }
   }
 
-  /**
-   * Get user by id.
-   * @param {string} user_id - The id of the user.
-   * @returns {Promise<TUser>}
-   * @throws AppError (404) if no user has that ID
-   */
+  /** @throws AppError (404) if no user has that ID */
   async getUserById(user_id: string): Promise<TUser> {
     const connection = await pool.connect();
     try {
@@ -102,12 +86,7 @@ class UserModel {
     }
   }
 
-  /**
-   * Get user by user name.
-   * @param {string} user_name - The user name of the user.
-   * @returns {Promise<TUser>}
-   * @throws AppError (404) if no user has that name
-   */
+  /** @throws AppError (404) if no user has that name */
   async getUserByUsername(user_name: string): Promise<TUser> {
     const connection = await pool.connect();
     try {
@@ -138,22 +117,14 @@ class UserModel {
     await this.getUserById(user_id);
   }
 
-  /**
-   * Update user.
-   * @param {string} user _id - The id of the user.
-   * @param {TUser} user - The user to update.
-   * @returns {Promise<TUser>}
-   * @throws AppError (404) if no user has that ID
-   */
+  /** @throws AppError (404) if no user has that ID */
   async update(user_id: string, user: TUser): Promise<TUser> {
-    // connect to the database
     const connection = await pool.connect();
     try {
       await connection.query('BEGIN');
 
       await this.assertUserExists(user_id);
 
-      // Build the dynamic update query.
       const [updateUserQuery, values] = buildUpdateQuery(user_id, user);
       const UpdateUser: QueryResult<TUser> = await connection.query(updateUserQuery, values);
 
@@ -172,14 +143,8 @@ class UserModel {
     }
   }
 
-  /**
-   * Delete user.
-   * @param {string} user_id - The id of the user.
-   * @returns {Promise<{ message: string }>}
-   * @throws AppError (404) if no user has that ID
-   */
+  /** @throws AppError (404) if no user has that ID */
   async delete(user_id: string): Promise<{ message: string }> {
-    // connect to the database
     const connection = await pool.connect();
     try {
       await connection.query('BEGIN');
@@ -204,14 +169,8 @@ class UserModel {
     }
   }
 
-  /**
-   * Get unknown users.
-   * @param {string} user_id
-   * @returns {Promise<TUnknownUser[]>}
-   * @throws {Error} If the user is not found.
-   */
+  /** Returns users not yet followed by `user_id`. */
   async getUnknowns(user_id: string): Promise<TUnknownUser[]> {
-    // connect to the database
     const connection = await pool.connect();
     try {
       const sql = `SELECT
@@ -236,13 +195,7 @@ class UserModel {
     }
   }
 
-  /**
-   * Update user online status.
-   * @param {string} user_id
-   * @param {boolean} is_online
-   * @returns {Promise<TUser>}
-   * @throws AppError (404) if no user has that ID
-   */
+  /** @throws AppError (404) if no user has that ID */
   async updateOnlineStatus(user_id: string, is_online: boolean): Promise<TUser> {
     const connection: PoolClient = await pool.connect();
     try {
@@ -275,16 +228,7 @@ class UserModel {
     }
   }
 
-  /**
-   * Get friends (mutual follows) for a user.
-   * @param {string} user_id
-   * @param {boolean} is_online
-   * @param {number} limit
-   * @param {string} cursor
-   * @param {"next" | "previous"} direction
-   * @returns {Promise<{ users: TFriend[] }>}
-   * @throws {Error} If the user is not found.
-   */
+  /** Returns mutual follows for `user_id`, optionally filtered to `is_online`. */
   async getFriends(
     user_id: string,
     is_online: boolean = false,

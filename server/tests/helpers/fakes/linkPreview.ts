@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { LinkPreviewService } from '../../services/linkPreviewService.js';
+import type { LinkPreviewService } from '../../../src/services/linkPreviewService.js';
 
 // ───── LINK PREVIEW FAKE ──────────────────────────────
 

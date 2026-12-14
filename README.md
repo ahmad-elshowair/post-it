@@ -477,7 +477,13 @@ Rate limit responses follow a standardized format:
 # Run from both client/ and server/
 pnpm run lint
 pnpm run prettier:check
+
+# Run from server/ (see server/TESTING.md for setup and coverage rules)
+pnpm test
+pnpm run test:coverage
 ```
+
+See [server/TESTING.md](server/TESTING.md) for test database setup, layer rules, and coverage thresholds.
 
 ---
 
@@ -536,15 +542,22 @@ pnpm run prettier:check
 
 ### Server (`cd server`)
 
-| Script                    | Command                          | Description                      |
-| ------------------------- | -------------------------------- | -------------------------------- |
-| `pnpm run dev`            | `tsx watch src/index.ts`         | Start dev server with hot reload |
-| `pnpm run migrate:up`     | `db-migrate up`                  | Apply pending migrations         |
-| `pnpm run migrate:down`   | `db-migrate down`                | Roll back last migration         |
-| `pnpm run lint`           | `eslint "src/**/*.ts"`           | Check for lint errors            |
-| `pnpm run lint:fix`       | `eslint --fix "src/**/*.ts"`     | Auto-fix lint errors             |
-| `pnpm run prettier`       | `prettier --write "src/**/*.ts"` | Format code                      |
-| `pnpm run prettier:check` | `prettier --check "src/**/*.ts"` | Check formatting                 |
+See [server/TESTING.md](server/TESTING.md) for test prerequisites, one-time `post_it_test` setup, and coverage rules.
+
+| Script                    | Command                                                          | Description                                               |
+| ------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------- |
+| `pnpm run dev`            | `tsx watch src/index.ts`                                         | Start dev server with hot reload                          |
+| `pnpm run migrate:up`     | `db-migrate up`                                                  | Apply pending migrations                                  |
+| `pnpm run migrate:down`   | `db-migrate down`                                                | Roll back last migration                                  |
+| `pnpm run migrate:test`   | `tsx tests/helpers/migrateTestDatabase.ts`                       | Apply pending migrations to `post_it_test` (`TEST_PG_*`)  |
+| `pnpm test`               | `vitest run`                                                     | Run all server tests (fails on skip, todo, `.only`, or 0) |
+| `pnpm run test:coverage`  | `vitest run --coverage`                                          | Run server tests and enforce per-file coverage baselines  |
+| `pnpm run test:watch`     | `vitest`                                                         | Run Vitest in interactive watch mode                      |
+| `pnpm run typecheck`      | `tsc --noEmit -p tsconfig.test.json`                             | Type-check `src/` and `tests/` together                   |
+| `pnpm run lint`           | `eslint "src/**/*.ts" "tests/**/*.ts" vitest.config.ts`          | Check for lint errors                                     |
+| `pnpm run lint:fix`       | `eslint --fix "src/**/*.ts" "tests/**/*.ts" vitest.config.ts`    | Auto-fix lint errors                                      |
+| `pnpm run prettier`       | `prettier --write "src/**/*.ts" "tests/**/*.ts" vitest.config.ts`| Format code                                               |
+| `pnpm run prettier:check` | `prettier --check "src/**/*.ts" "tests/**/*.ts" vitest.config.ts`| Check formatting                                          |
 
 ### Client (`cd client`)
 

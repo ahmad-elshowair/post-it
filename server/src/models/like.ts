@@ -3,24 +3,16 @@ import pool from '../database/pool.js';
 import { Like, TUsersLike } from '../types/like.js';
 
 class LikeModel {
-  /**
-   * Validate required fields for a like action.
-   * @param {Record<string, unknown>} fields
-   * @param {string[]} fieldsNames
-   * @returns {void}
-   * @throws {Error} Error if required fields are missing
-   */
   private validateRequiredFields(fields: Record<string, unknown>, fieldsNames: string[]): void {
     const missingFields = fieldsNames.filter((fieldName) => !fields[fieldName]);
     if (missingFields.length > 0) {
       throw new Error(`Missing required fields: ${missingFields.join(', ')} are required`);
     }
   }
+
   /**
-   * Toggle like Status for a post .
-   * @param {Like} like
-   * @returns {Promise<{ message: string; action: "liked" | "unliked" }>}
-   * @throws {Error} Error if required fields are missing or operation fails
+   * Toggles like status in a transaction and updates `posts.number_of_likes` + `updated_at`.
+   * @throws if the post does not exist or required fields are missing
    */
   async like(like: Like): Promise<{ message: string; action: 'liked' | 'unliked' }> {
     this.validateRequiredFields(like, ['post_id', 'user_id']);
@@ -99,13 +91,6 @@ class LikeModel {
     }
   }
 
-  /**
-   * Check if a user has liked a post.
-   * @param {string} user_id - The id of the user.
-   * @param {string} post_id - The id of the post.
-   * @returns {Promise<{ isLiked: boolean }>}
-   * @throws {Error} Error if required fields are missing or operation fails
-   */
   async checkIfLiked(user_id: string, post_id: string): Promise<{ isLiked: boolean }> {
     this.validateRequiredFields({ user_id, post_id }, ['user_id', 'post_id']);
 
@@ -131,15 +116,7 @@ class LikeModel {
     }
   }
 
-  /**
-   * Get all likes for a post with user details.
-   * @param {string} post_id - The id of the post.
-   * @param {number} limit - The number of likes to return.
-   * @param {string} cursor - The cursor to use for pagination.
-   * @param {"next" | "previous"} direction - The direction to use for pagination.
-   * @returns {Promise<{ users: TUsersLike[] }>}
-   * @throws {Error} Error if required fields are missing or operation fails
-   */
+  /** @param cursor - `user_id` of the edge item from the previous page */
   async getLikesByPostId(
     post_id: string,
     limit: number = 10,
