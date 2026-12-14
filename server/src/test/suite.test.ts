@@ -9,8 +9,10 @@ import type { SerializedError, TaskOptions, TestModuleState, TestResult } from '
 import type { Request, Response } from 'express';
 import { assertTestDatabaseName, isTestDatabaseName } from '../utilities/testDatabase.js';
 import { COVERAGE_THRESHOLDS, MEASURED_SETS, findMissingMeasuredFiles } from './coverageSets.js';
+import { resetDatabase } from './db.js';
 import { failClosedReporter, findUnexecutedTests } from './failClosedReporter.js';
 import fakeClient, { redisFake } from './fakes/redis.js';
+import type { TResetTarget } from './types.js';
 
 // ───── THE DATABASE NAME RULE ──────────────────────────────
 
@@ -504,5 +506,20 @@ describe('the measured sets', () => {
       ]);
       expect(MEASURED_SETS.map((set) => set.threshold)).toContain(entry.statements);
     }
+  });
+});
+
+// ───── THE DATABASE RESET GUARD ──────────────────────────────
+
+describe('the database reset guard', () => {
+  it('refuses to truncate a database whose name lacks the _test suffix before issuing any query', async () => {
+    const query = vi.fn();
+    const target: TResetTarget = {
+      options: { database: 'post_it' },
+      query: query as unknown as TResetTarget['query'],
+    };
+
+    await expect(resetDatabase(target)).rejects.toThrow('post_it');
+    expect(query).not.toHaveBeenCalled();
   });
 });
