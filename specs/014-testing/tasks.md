@@ -186,7 +186,7 @@ All five files are new and depend only on Phase A2.
 ### Verification
 
 - [X] T046 [US4] Gate C: run the gate under the shell's own zone, then with `TZ=Asia/Ho_Chi_Minh` and with `TZ=America/New_York` (quickstart 4.4): all exit 0 with the same test counts. Then run check 6 of `specs/014-testing/quickstart.md`: the four files of this phase exist and every test in them ran (FR-021, FR-035, FR-043)
-- [ ] T047 [US7] Fault checks, after the Phase C commit: fault 2 (delete the `OR` branch that compares the post id on equal timestamps in `PostModel.feed()`) fails on `tests/model/post.feed.test.ts`; fault 6 (remove `activityCursorValidator` from the `/feed` route) fails on `tests/api/posts.feed.api.test.ts`. Revert each with `git restore`, run again, and expect 0 (FR-021, FR-043c, SC-008)
+- [X] T047 [US7] Fault checks, after the Phase C commit: fault 2 (delete the `OR` branch that compares the post id on equal timestamps in `PostModel.feed()`) fails on `tests/model/post.feed.test.ts`; fault 6 (remove `activityCursorValidator` from the `/feed` route) fails on `tests/api/posts.feed.api.test.ts`. Revert each with `git restore`, run again, and expect 0 (FR-021, FR-043c, SC-008)
 
 **Checkpoint**: Area 2 of FR-045 is complete. The only change of production behavior in this spec (FR-043c) is in and proven through the full request chain. The feed smoke check of spec 011 (T033) is closed as well.
 
