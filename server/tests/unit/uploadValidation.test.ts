@@ -1,9 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { fileTypeFromBuffer } from 'file-type';
+import { describe, expect, it, vi } from 'vitest';
 import {
   detectValidatedImageMime,
   validateFileMime,
   validateFolderName,
 } from '../../src/utilities/uploadValidation.js';
+
+vi.mock('file-type', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('file-type')>();
+  return {
+    ...actual,
+    fileTypeFromBuffer: vi.fn(actual.fileTypeFromBuffer),
+  };
+});
 
 // ───── UPLOAD VALIDATION HELPERS ──────────────────────────────
 
@@ -65,6 +74,17 @@ describe('validateFileMime', () => {
       validateFileMime(TINY_GIF, ['image/jpeg', 'image/png', 'image/webp']),
     ).resolves.toBe(false);
   });
+
+  it('fails closed to false when fileTypeFromBuffer throws', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      vi.mocked(fileTypeFromBuffer).mockRejectedValueOnce(new Error('corrupt stream'));
+      await expect(validateFileMime(TINY_PNG)).resolves.toBe(false);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
 });
 
 describe('detectValidatedImageMime', () => {
@@ -88,5 +108,16 @@ describe('detectValidatedImageMime', () => {
 
   it('returns null when an allowed MIME has no canonical DM extension mapping', async () => {
     await expect(detectValidatedImageMime(TINY_GIF, ['image/gif'])).resolves.toBeNull();
+  });
+
+  it('fails closed to null when fileTypeFromBuffer throws', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      vi.mocked(fileTypeFromBuffer).mockRejectedValueOnce(new Error('corrupt stream'));
+      await expect(detectValidatedImageMime(TINY_PNG)).resolves.toBeNull();
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

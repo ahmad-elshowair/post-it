@@ -30,7 +30,7 @@ tests/
 - Prettier: `pnpm run prettier:check` (run in both `client/` and `server/`)
 - Fix lint: `pnpm run lint:fix`
 - Fix prettier: `pnpm run prettier`
-- Test: `pnpm test`
+- Test: `pnpm test` (run from `server/`; a non-zero exit means a failing, skipped, todo, or focused test, or no tests collected)
 
 ## Code Style
 
