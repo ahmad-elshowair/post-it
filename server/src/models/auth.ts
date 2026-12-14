@@ -65,7 +65,6 @@ class AuthModel {
         throw new Error(`user not found !`);
       }
 
-      // Verify the password
       const isPasswordValid = passwords.checkPassword(password, user.password);
       if (!isPasswordValid) {
         throw new Error('Invalid credentials!');

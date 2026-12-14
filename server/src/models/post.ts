@@ -53,11 +53,6 @@ const buildFeedPage = (rows: IFeedPost[], pageSize: number): IPaginatedResult<IF
 };
 
 class PostModel {
-  /**
-   * CHECK EXISTING OF A POST.
-   * @param id post id
-   * @returns boolean
-   */
   private async checkPostExist(id: string): Promise<boolean> {
     const connection = await pool.connect();
     try {
@@ -71,11 +66,6 @@ class PostModel {
     }
   }
 
-  /**
-   * CREATE A POST
-   * @param post post data
-   * @returns post
-   */
   async create(post: Post): Promise<Post> {
     const connection = await pool.connect();
     try {
@@ -101,11 +91,6 @@ class PostModel {
     }
   }
 
-  /**
-   * GET A POST BY ID
-   * @param post_id post id
-   * @returns post
-   */
   async fetchPostById(post_id: string, userId?: string): Promise<IFeedPost> {
     const connection = await pool.connect();
     try {
@@ -148,10 +133,7 @@ class PostModel {
     }
   }
 
-  /**
-   * GET ALL POSTS (global discovery — excludes shares per FR-016)
-   * @returns posts
-   */
+  /** Global discovery feed — excludes shares per FR-016 (spec 011). */
   async index(
     userId?: string,
     limit: number = 10,
@@ -235,12 +217,6 @@ class PostModel {
     }
   }
 
-  /**
-   * UPDATE A POST
-   * @param id post id
-   * @param post post data
-   * @returns post
-   */
   async update(id: string, post: Post): Promise<Post> {
     const connection = await pool.connect();
     try {
@@ -267,11 +243,6 @@ class PostModel {
     }
   }
 
-  /**
-   * DELETE A POST
-   * @param id post id
-   * @returns message
-   */
   async delete(id: string): Promise<{ message: string }> {
     const connection = await pool.connect();
     try {
@@ -306,15 +277,10 @@ class PostModel {
   }
 
   /**
-   * GET A USER'S POSTS + SHARES (profile timeline). Unified via UNION ALL with a
-   * composite cursor. Viewer interaction state (is_liked/is_bookmarked/is_shared)
-   * is projected via EXISTS to avoid N+1 calls (FR-021).
-   * @param user_id profile owner
-   * @param limit page size (already +1 for has_more)
-   * @param cursor composite cursor (opaque)
-   * @param direction next | previous
-   * @param userId viewer (for interaction state)
-   * @returns paginated unified timeline
+   * Profile timeline uniting posts and shares via `UNION ALL` with a composite cursor.
+   * Viewer state (`is_liked`, `is_bookmarked`, `is_shared`) is projected via `EXISTS` to avoid N+1 queries (FR-021, spec 011).
+   * @param limit - page size (already +1 for `hasMore`)
+   * @param userId - viewer (defaults to `user_id` for interaction state)
    */
   async userPosts(
     user_id: string,
@@ -413,16 +379,9 @@ class PostModel {
   }
 
   /**
-   * GET POSTS + SHARES OF THE USER AND THEIR FOLLOWINGS (home feed). Unified via
-   * UNION ALL with a composite cursor; each branch pre-filters to the follow
-   * graph and pre-limits to keep the outer sort cheap. Viewer interaction state
-   * is projected via EXISTS (FR-021). Global discovery (index()) excludes shares
-   * (FR-016).
-   * @param user_id viewer
-   * @param limit page size (already +1 for has_more)
-   * @param cursor composite cursor (opaque)
-   * @param direction next | previous
-   * @returns paginated unified feed
+   * Home feed uniting posts and shares of `user_id` and followed accounts via `UNION ALL`.
+   * Each branch pre-filters to the follow graph and pre-limits before the outer sort (FR-021, spec 011).
+   * @param limit - page size (already +1 for `hasMore`)
    */
   async feed(
     user_id: string,

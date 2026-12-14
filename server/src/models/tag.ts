@@ -12,12 +12,7 @@ const TAGS_SUBQUERY = `
 `;
 
 class TagModel {
-  /**
-   * Find or create a tag by name. Race-condition-safe via CTE upsert.
-   * @param name - lowercase tag name
-   * @param connection - optional caller-owned transaction client
-   * @returns tag_id of the existing or newly created tag
-   */
+  /** Race-condition-safe via CTE upsert; joins `connection` when provided. */
   async findOrCreate(name: string, connection?: PoolClient): Promise<string> {
     const client = connection || (await pool.connect());
     try {
@@ -43,10 +38,8 @@ class TagModel {
   }
 
   /**
-   * Synchronize tags for a post using set-diff reconciliation.
-   * Computes toRemove = current - new, toAdd = new - current.
-   * If identical sets, returns early with zero DB writes.
-   * All counter updates occur in the same transaction.
+   * Reconciles post tags via set-diff (`toRemove`, `toAdd`) within the caller's transaction;
+   * returns early with zero writes if the tag set is unchanged.
    */
   async syncPostTags(postId: string, tagNames: string[], connection: PoolClient): Promise<void> {
     const currentResult = await connection.query(
@@ -90,19 +83,14 @@ class TagModel {
     }
   }
 
-  /**
-   * Decrement post_count for a tag. Protected by chk_tags_post_count >= 0.
-   */
+  /** Guarded at the DB level by `chk_tags_post_count >= 0`. */
   async decrementPostCount(tagId: string, connection: PoolClient): Promise<void> {
     await connection.query(`UPDATE tags SET post_count = post_count - 1 WHERE tag_id = $1`, [
       tagId,
     ]);
   }
 
-  /**
-   * Get paginated posts by tag name. Returns IFeedPost shape.
-   * When userId is provided, includes is_liked and is_bookmarked state.
-   */
+  /** Includes per-viewer `is_liked` and `is_bookmarked` state when `userId` is provided. */
   async getPostsByTag(
     name: string,
     userId?: string,
@@ -174,10 +162,7 @@ class TagModel {
     }
   }
 
-  /**
-   * Get trending tags ranked by recent activity within a configurable time window.
-   * Returns max 20 tags; returns empty list when no activity.
-   */
+  /** Ranks tags by recent `post_tags` activity within `windowHours`, capped at `limit`. */
   async getTrending(windowHours: number, limit: number = 20): Promise<unknown[]> {
     const connection = await pool.connect();
     try {
@@ -203,11 +188,7 @@ class TagModel {
     }
   }
 
-  /**
-   * Search tags by name using pg_trgm trigram similarity.
-   * Lowers similarity threshold to 0.1 for short query matching.
-   * Max 20 results ranked by post_count DESC.
-   */
+  /** Lowers `pg_trgm` similarity threshold to `0.1` for short prefix/substring queries. */
   async search(query: string, limit: number = 20): Promise<unknown[]> {
     const connection = await pool.connect();
     try {
@@ -229,9 +210,7 @@ class TagModel {
     }
   }
 
-  /**
-   * Delete orphan tags with zero posts. Returns deleted count for logging.
-   */
+  /** Deletes tags with `post_count = 0` and returns the removed row count. */
   async cleanOrphans(): Promise<number> {
     const connection = await pool.connect();
     try {

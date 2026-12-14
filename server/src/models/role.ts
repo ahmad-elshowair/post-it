@@ -3,10 +3,6 @@ import pool from '../database/pool.js';
 import { TPermission, TRole, TRoleWithPermissions, TUserRole } from '../types/role.js';
 
 class RoleModel {
-  /**
-   * List all roles with their permissions.
-   * @returns all roles including their permission sets
-   */
   async index(): Promise<TRoleWithPermissions[]> {
     const connection: PoolClient = await pool.connect();
     try {
@@ -43,13 +39,7 @@ class RoleModel {
     }
   }
 
-  /**
-   * Get a single role by ID.
-   * @param roleId - the role UUID
-   * @param externalClient - optional client from caller's transaction
-   * @returns the role with its permissions
-   * @throws {Error} if role not found
-   */
+  /** Joins `externalClient` when provided; throws if the role is not found. */
   async getById(roleId: string, externalClient?: PoolClient): Promise<TRoleWithPermissions> {
     const connection = externalClient ?? (await pool.connect());
     const ownsConnection = !externalClient;
@@ -79,11 +69,6 @@ class RoleModel {
     }
   }
 
-  /**
-   * Get a role by its name.
-   * @param name - the unique role name
-   * @returns the role record or null
-   */
   async getByName(name: string): Promise<TRole | null> {
     const connection: PoolClient = await pool.connect();
     try {
@@ -99,15 +84,7 @@ class RoleModel {
     }
   }
 
-  /**
-   * Create a custom role and assign permissions in a single transaction.
-   * @param name - unique role name
-   * @param description - human-readable description
-   * @param permissionIds - permission UUIDs to assign
-   * @param externalClient - optional client from caller's transaction
-   * @returns the created role with permissions
-   * @throws {Error} on duplicate name or if any permission is invalid
-   */
+  /** Creates a custom role and assigns permissions in one transaction (or joins `externalClient`). */
   async create(
     name: string,
     description: string,
@@ -155,15 +132,7 @@ class RoleModel {
     }
   }
 
-  /**
-   * Update a custom role's description and permission set.
-   * @param roleId - the role to update
-   * @param description - new description
-   * @param permissionIds - replacement permission set
-   * @param externalClient - optional client from caller's transaction
-   * @returns the updated role with permissions
-   * @throws {Error} if role not found or is a system role
-   */
+  /** Replaces description and permission set in one transaction (or joins `externalClient`). */
   async update(
     roleId: string,
     description: string,
@@ -215,14 +184,7 @@ class RoleModel {
     }
   }
 
-  /**
-   * Delete a custom role. System roles are rejected at the DB trigger level.
-   * CASCADE removes all user assignments and permission mappings automatically.
-   * @param roleId - the role to delete
-   * @param externalClient - optional client from caller's transaction
-   * @returns confirmation message
-   * @throws {Error} if role not found or is a system role
-   */
+  /** System roles are rejected by a DB trigger; CASCADE removes user and permission mappings. */
   async delete(roleId: string, externalClient?: PoolClient): Promise<{ message: string }> {
     const connection = externalClient ?? (await pool.connect());
     const ownsTransaction = !externalClient;
@@ -248,10 +210,6 @@ class RoleModel {
     }
   }
 
-  /**
-   * List all available permissions.
-   * @returns all permission records
-   */
   async getAllPermissions(): Promise<TPermission[]> {
     const connection: PoolClient = await pool.connect();
     try {
@@ -266,11 +224,6 @@ class RoleModel {
     }
   }
 
-  /**
-   * Get all roles assigned to a user.
-   * @param userId - the user UUID
-   * @returns role records assigned to the user
-   */
   async getUserRoles(userId: string): Promise<TRole[]> {
     const connection: PoolClient = await pool.connect();
     try {
@@ -289,12 +242,7 @@ class RoleModel {
     }
   }
 
-  /**
-   * Resolve a user's effective permission set (union of all role permissions).
-   * Returns empty set if user has the 'banned' role (deny-first per FR-024).
-   * @param userId - the user UUID
-   * @returns unique permission names
-   */
+  /** Resolves union of role permissions; returns `[]` for `'banned'` users (deny-first, FR-024 spec 005). */
   async getUserPermissions(userId: string): Promise<string[]> {
     const connection: PoolClient = await pool.connect();
     try {
@@ -328,15 +276,7 @@ class RoleModel {
     }
   }
 
-  /**
-   * Assign a role to a user.
-   * @param userId - the target user
-   * @param roleId - the role to assign
-   * @param assignedBy - the super admin performing the assignment
-   * @param externalClient - optional client from caller's transaction
-   * @returns the created user-role assignment
-   * @throws {Error} on duplicate assignment
-   */
+  /** Joins `externalClient` when provided; fails on duplicate assignment. */
   async assignRole(
     userId: string,
     roleId: string,
@@ -365,14 +305,7 @@ class RoleModel {
     }
   }
 
-  /**
-   * Revoke a role from a user.
-   * @param userId - the target user
-   * @param roleId - the role to revoke
-   * @param externalClient - optional client from caller's transaction
-   * @returns confirmation message
-   * @throws {Error} if assignment not found
-   */
+  /** Joins `externalClient` when provided; throws if the assignment is absent. */
   async revokeRole(
     userId: string,
     roleId: string,
@@ -402,12 +335,6 @@ class RoleModel {
     }
   }
 
-  /**
-   * Check if a user has a specific role by name.
-   * @param userId - the user UUID
-   * @param roleName - the role name to check
-   * @returns whether the user has the role
-   */
   async hasRole(userId: string, roleName: string): Promise<boolean> {
     const connection: PoolClient = await pool.connect();
     try {
@@ -425,13 +352,7 @@ class RoleModel {
     }
   }
 
-  /**
-   * Check if a user has a specific permission (via any of their roles).
-   * Respects deny-first semantics: banned users always return false.
-   * @param userId - the user UUID
-   * @param permissionName - the permission name in resource.action format
-   * @returns whether the user has the permission
-   */
+  /** Checks `resource.action` permission across roles; `'banned'` users always return `false`. */
   async hasPermission(userId: string, permissionName: string): Promise<boolean> {
     const connection: PoolClient = await pool.connect();
     try {

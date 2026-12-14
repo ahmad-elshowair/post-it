@@ -3,12 +3,6 @@ import pool from '../database/pool.js';
 import { TShare, TShareUser } from '../types/share.js';
 
 class ShareModel {
-  /**
-   * Validate required fields for a share action.
-   * @param fields - key-value map of fields to validate
-   * @param fieldsNames - names of required fields
-   * @throws {Error} if any required fields are missing
-   */
   private validateRequiredFields(fields: Record<string, unknown>, fieldsNames: string[]): void {
     const missingFields = fieldsNames.filter((fieldName) => !fields[fieldName]);
     if (missingFields.length > 0) {
@@ -17,14 +11,10 @@ class ShareModel {
   }
 
   /**
-   * Create a share (simple repost or quote post). Idempotent via ON CONFLICT DO NOTHING.
-   * The number_of_shares counter is maintained by the AFTER INSERT trigger — this method
-   * MUST NOT update it (doing so double-counts).
-   * @param userId - the authenticated user's ID (sharer)
-   * @param postId - the post being shared
-   * @param commentary - optional quote commentary (≤ 280 chars, already normalized to null if blank)
-   * @returns the created share on insert (rowCount 1), or an already_shared indicator on duplicate (rowCount 0)
-   * @throws {Error} on FK violation (23503, post missing) or self-share (23514, trigger) — bubbles to global handler
+   * Idempotent via `ON CONFLICT DO NOTHING`. Does NOT touch `posts.number_of_shares`
+   * (maintained by the `AFTER INSERT` trigger — updating here would double-count).
+   * @param commentary - already normalized to null if blank
+   * @throws on FK violation (`23503`, missing post) or self-share trigger (`23514`)
    */
   async share(
     userId: string,
@@ -59,13 +49,7 @@ class ShareModel {
     }
   }
 
-  /**
-   * Remove the authenticated user's share of a post. Idempotent — a no-op if no share existed.
-   * The counter decrement is handled by the AFTER DELETE trigger (also fires on cascade deletes).
-   * @param userId - the authenticated user's ID
-   * @param postId - the post being unshared
-   * @returns action confirmation
-   */
+  /** Idempotent no-op if unshared; `posts.number_of_shares` is decremented by the `AFTER DELETE` trigger. */
   async unshare(userId: string, postId: string): Promise<{ action: 'unshared' }> {
     this.validateRequiredFields({ user_id: userId, post_id: postId }, ['user_id', 'post_id']);
 
@@ -90,12 +74,8 @@ class ShareModel {
   }
 
   /**
-   * Get paginated sharers of a post, ordered most-recent-first.
-   * @param postId - the post whose sharers are requested
-   * @param limit - max results per page (already +1 for has_more detection)
-   * @param cursor - share_id of the last item from the previous page
-   * @param direction - pagination direction
-   * @returns sharer rows (user details + shared_at)
+   * Ordered most-recent-first; expects `limit + 1` from caller for `hasMore` detection.
+   * @param cursor - `share_id` of the edge item from the previous page
    */
   async getSharesByPostId(
     postId: string,
@@ -169,12 +149,6 @@ class ShareModel {
     }
   }
 
-  /**
-   * Check whether the authenticated user has shared a given post.
-   * @param userId - the authenticated user's ID
-   * @param postId - the post to check
-   * @returns whether the user has shared the post
-   */
   async isShared(userId: string, postId: string): Promise<{ isShared: boolean }> {
     this.validateRequiredFields({ user_id: userId, post_id: postId }, ['user_id', 'post_id']);
 

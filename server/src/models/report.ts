@@ -3,12 +3,6 @@ import pool from '../database/pool.js';
 import { TargetType, TReport, TReportInput, ReportStatus } from '../types/report.js';
 
 class ReportModel {
-  /**
-   * Validate that all required fields are present and non-empty.
-   * @param fields - key-value map of fields to validate
-   * @param fieldNames - names of required fields
-   * @throws {Error} if any required fields are missing
-   */
   private validateRequiredFields(fields: Record<string, unknown>, fieldNames: string[]): void {
     const missingFields = fieldNames.filter((name) => !fields[name]);
     if (missingFields.length > 0) {
@@ -16,13 +10,7 @@ class ReportModel {
     }
   }
 
-  /**
-   * Check whether the reported target actually exists in the corresponding table.
-   * Uses explicit SQL strings per target type — no dynamic table/column interpolation.
-   * @param targetType - one of 'post', 'comment', 'user'
-   * @param targetId - UUID of the target to look up
-   * @returns true if the target row exists
-   */
+  /** Uses explicit SQL per target type with no dynamic table or column interpolation. */
   async targetExists(targetType: TargetType, targetId: string): Promise<boolean> {
     const connection: PoolClient = await pool.connect();
     try {
@@ -50,13 +38,7 @@ class ReportModel {
     }
   }
 
-  /**
-   * Get the owner user_id of a target entity (for self-report prevention).
-   * Short-circuits for target_type='user' without opening a DB connection.
-   * @param targetType - one of 'post', 'comment', 'user'
-   * @param targetId - UUID of the target
-   * @returns the owner's user_id, or null if not found
-   */
+  /** Short-circuits for `targetType === 'user'` without opening a DB connection. */
   async getTargetOwnerId(targetType: TargetType, targetId: string): Promise<string | null> {
     if (targetType === 'user') {
       return targetId;
@@ -85,13 +67,7 @@ class ReportModel {
     }
   }
 
-  /**
-   * Insert a new report. Uses pool.query() for single-statement execution.
-   * DB UNIQUE constraint (23505) bubbles up for duplicate detection.
-   * @param input - validated report input
-   * @returns the created report row
-   * @route POST /api/reports
-   */
+  /** DB UNIQUE constraint (`23505`) bubbles up for duplicate detection. */
   async create(input: TReportInput): Promise<TReport> {
     this.validateRequiredFields(
       {
@@ -119,11 +95,6 @@ class ReportModel {
     return result.rows[0];
   }
 
-  /**
-   * Fetch a single report by ID.
-   * @param reportId - UUID of the report
-   * @returns the report row or null
-   */
   async getById(reportId: string): Promise<TReport | null> {
     const sql = `
       SELECT report_id, reporter_id, target_type, target_id, reason, description,
@@ -135,14 +106,7 @@ class ReportModel {
     return result.rows[0] ?? null;
   }
 
-  /**
-   * List reports with optional filters and offset pagination.
-   * Runs COUNT and data queries with separate parameter arrays to avoid mutation issues.
-   * @param filters - optional status and targetType filters
-   * @param limit - page size (default 20, max 100)
-   * @param offset - skip count
-   * @returns paginated report rows and total count
-   */
+  /** Runs COUNT and data queries with separate parameter arrays to avoid mutation issues. */
   async list(
     filters: { status?: ReportStatus; targetType?: TargetType },
     limit: number = 20,
@@ -192,14 +156,7 @@ class ReportModel {
     }
   }
 
-  /**
-   * Dismiss a pending report. Designed to be called within a caller-owned transaction.
-   * @param client - the PoolClient from the caller's transaction
-   * @param reportId - UUID of the report
-   * @param resolvedBy - admin's user ID
-   * @param resolutionNote - optional note
-   * @returns updated report row, or null if report was not pending
-   */
+  /** Joins the caller's transaction (`client`); returns `null` if the report is no longer pending. */
   async dismiss(
     client: PoolClient,
     reportId: string,
@@ -224,14 +181,7 @@ class ReportModel {
     return result.rows[0] ?? null;
   }
 
-  /**
-   * Resolve a pending report. Designed to be called within a caller-owned transaction.
-   * @param client - the PoolClient from the caller's transaction
-   * @param reportId - UUID of the report
-   * @param resolvedBy - admin's user ID
-   * @param resolutionNote - optional note
-   * @returns updated report row, or null if report was not pending
-   */
+  /** Joins the caller's transaction (`client`); returns `null` if the report is no longer pending. */
   async resolve(
     client: PoolClient,
     reportId: string,
@@ -256,10 +206,6 @@ class ReportModel {
     return result.rows[0] ?? null;
   }
 
-  /**
-   * Count reports grouped by status for admin dashboard.
-   * @returns counts keyed by status
-   */
   async countByStatus(): Promise<Record<ReportStatus, number>> {
     const sql = `
       SELECT status, COUNT(*)::int AS count

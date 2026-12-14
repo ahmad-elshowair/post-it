@@ -977,7 +977,6 @@ export default class MessageModel {
    * deleting an unread incoming message, and refreshes `last_visible_message_id` (clearing it
    * to `NULL` so empty threads disappear from the caller's inbox).
    *
-   * @returns Confirmation `{ messageId, deleted: true }`
    * @throws AppError `404` when missing, or `403` when caller is neither sender nor recipient
    */
   async softDeleteMessage(
@@ -1314,7 +1313,6 @@ export default class MessageModel {
    * Idempotently block a target user from exchanging future DMs with `blockerId` while
    * preserving existing message history.
    *
-   * @returns Confirmation `{ blockedUserId, blocked: true }`
    * @throws AppError `422` on self-block, or `404` if target user does not exist
    */
   async blockUser(
@@ -1347,8 +1345,6 @@ export default class MessageModel {
 
   /**
    * Idempotently remove a DM block while preserving existing message history and inbox routing state.
-   *
-   * @returns Confirmation `{ blockedUserId, blocked: false }`
    */
   async unblockUser(
     blockerId: string,

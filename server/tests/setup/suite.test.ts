@@ -46,7 +46,6 @@ describe('the test database rule', () => {
 
 // Every case loads its module again, so it reads the environment of its own run and not of an earlier import.
 describe('the test-mode seams of the production modules', () => {
-  // Holds nothing a real request has: a property read from it or written to it is only recorded.
   const recordingTarget = <T extends object>(): { target: T; touches: string[] } => {
     const touches: string[] = [];
     const record = (trap: string, property: string | symbol): void => {
@@ -180,8 +179,8 @@ describe('the test-mode seams of the production modules', () => {
       refuse('started the link preview eviction'),
     );
 
-    // The spies watch four calls. The state is read too, so that a job started by any other call is caught, and so
-    // is a handler added with addListener(), which never passes through on().
+    // The state is read as well, so that a job started by any other call is caught, and so is a handler added
+    // with addListener(), which never passes through on().
     const scheduledBefore = cron.getTasks().size;
     const listenersBefore = listenerCounts();
 
@@ -383,7 +382,7 @@ const MODEL_DIRECTORY = 'tests/model/';
 const API_DIRECTORY = 'tests/api/';
 const SUITE_TEST_FILE = 'tests/setup/suite.test.ts';
 
-/** List every TypeScript file under `directory`, as a path from server/ written with forward slashes. */
+// Returns paths relative to server/ written with forward slashes.
 const listFilesIn = (directory: string): string[] =>
   readdirSync(directory, { recursive: true, encoding: 'utf8' })
     .map((entry) => `${directory}/${entry.split(sep).join('/')}`)
@@ -432,7 +431,6 @@ describe('the layout of the test files', () => {
 
 // ───── THE MIGRATION ENVIRONMENT OF THE TEST DATABASE ──────────────────────────────
 
-/** The environments of database.json, keyed by name. */
 type TDatabaseEnvironments = Record<string, Record<string, unknown>>;
 
 describe('the test environment of database.json', () => {
