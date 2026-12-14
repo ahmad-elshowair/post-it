@@ -31,9 +31,15 @@ const decodeActivityCursor = (cursor: string): { at: string; id: string } | null
   }
 };
 
-const buildFeedPage = (rows: IFeedPost[], pageSize: number): IPaginatedResult<IFeedPost> => {
+const buildFeedPage = (
+  rows: IFeedPost[],
+  pageSize: number,
+  direction: 'next' | 'previous' = 'next',
+): IPaginatedResult<IFeedPost> => {
   const hasMore = rows.length > pageSize;
-  const items = hasMore ? rows.slice(0, pageSize) : rows;
+  // Slice the +1 probe row before reversing so previous-page queries drop the probe, not the cursor-adjacent row.
+  const sliced = hasMore ? rows.slice(0, pageSize) : rows;
+  const items = direction === 'next' ? sliced : [...sliced].reverse();
   const first = items[0];
   const last = items[items.length - 1];
   return {
@@ -368,8 +374,7 @@ class PostModel {
 
       await connection.query('COMMIT');
 
-      const rows = next ? result.rows : result.rows.reverse();
-      return buildFeedPage(rows, pageSize);
+      return buildFeedPage(result.rows, pageSize, direction);
     } catch (error) {
       await connection.query('ROLLBACK');
       throw new Error(`userPosts model: ${(error as Error).message}`, { cause: error });
@@ -472,8 +477,7 @@ class PostModel {
 
       await connection.query('COMMIT');
 
-      const rows = next ? result.rows : result.rows.reverse();
-      return buildFeedPage(rows, pageSize);
+      return buildFeedPage(result.rows, pageSize, direction);
     } catch (error) {
       await connection.query('ROLLBACK');
       throw new Error(`feed model: ${(error as Error).message}`, { cause: error });
