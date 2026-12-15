@@ -28,12 +28,12 @@ Everything rests on facts checked on 2026-12-12 by reading the installed code or
 **Language/Version**: TypeScript 5.x (strict mode, ESM `NodeNext`), Node.js 24 (reference machine; verified on 24.14.1)
 **Primary Dependencies**: none added at runtime. Added as devDependencies: Vitest 5.1.2, `@vitest/coverage-v8` 5.1.2, supertest 7.3.2, `@types/supertest` 7.2.1, `@faker-js/faker` 10.6.0 (caret ranges). Reused: Express 4, `pg` 8, `db-migrate` 0.11.14, `express-validator`, `tsx` (already present)
 **Storage**: PostgreSQL 15+ (`post_it_test`, built from the 15 committed migrations; no table and no migration added). Redis is not used by the suite: the idempotency store is an in-process fake. Attachments go to one folder per run under the operating system's temporary directory
-**Testing**: This plan is the test framework. `pnpm test` = `vitest run` (the single gate), `pnpm run test:coverage` = `vitest run --coverage`, `pnpm run typecheck` = `tsc --noEmit -p tsconfig.json`, `pnpm run migrate:test` prepares the test database. Static gates: `pnpm run lint` and `pnpm run prettier:check`, whose patterns now also cover `vitest.config.ts`. Verification of the plan itself: [quickstart.md](./quickstart.md)
+**Testing**: This plan is the test framework. `pnpm test` = `vitest run` (the single gate), `pnpm run test:coverage` = `vitest run --coverage`, `pnpm run typecheck` = `tsc --noEmit -p tsconfig.test.json`, `pnpm run migrate:test` prepares the test database. Static gates: `pnpm run lint` and `pnpm run prettier:check`, whose patterns now also cover `tests/**/*.ts` and `vitest.config.ts`. Verification of the plan itself: [quickstart.md](./quickstart.md)
 **Target Platform**: Linux and macOS developer machines and CI runners with a local PostgreSQL (no Docker)
 **Project Type**: web-service (backend test infrastructure; no client file changes)
 **Performance Goals**: a full run in at most 60 seconds and the pure unit layer in at most 5 seconds (FR-036, SC-005); coverage of utilities 90, models 80, controllers 70, per file, on all four measures
-**Constraints**: no production dependency; no change of production behavior except FR-043c (FR-042); the development database is never connected to (FR-006); `.env.test` is local and ignored, with no example file (FR-010); no DDL inside the suite; no real Redis and no outbound request (FR-015, FR-033); tests are co-located under `server/src/`; `ioredis-mock` and `dotenv-cli` are not needed (research.md, section 1)
-**Scale/Scope**: 5 devDependencies; 5 new production files and 8 changed ones, plus `package.json`, its lock file and `eslint.config.js`; 15 support files under `src/test/`; 31 test files: 1 setup, 7 unit, 18 model, 5 API
+**Constraints**: no production dependency; no change of production behavior except FR-043c (FR-042); the development database is never connected to (FR-006); `.env.test` is local and ignored, with no example file (FR-010); no DDL inside the suite; no real Redis and no outbound request (FR-015, FR-033); tests live under `server/tests/`, apart from the production code (changed from co-location in `fb78fd0`); `ioredis-mock` and `dotenv-cli` are not needed (research.md, section 1)
+**Scale/Scope**: 5 devDependencies; 5 new production files and 8 changed ones, plus `package.json`, its lock file and `eslint.config.js`; 15 support files under `tests/helpers/`; 36 test files: 1 setup, 11 unit, 19 model, 5 API
 
 ---
 
@@ -43,7 +43,7 @@ Everything rests on facts checked on 2026-12-12 by reading the installed code or
 
 | Principle | Requirement | Pre-Research Status | Post-Design Status | Design Evidence |
 |---|---|---|---|---|
-| **I. Full-Stack TypeScript Strictness** | Strict TS, no `any`, shared types | ⚠️ No test code and no type-check script exist | ✅ Pass | Tests live under `tsconfig.json` `include` (`tsconfig.json:116`); `pnpm run typecheck` added; shared test types in `src/test/types.ts` with the `T` prefix; the runner configuration is test code and lives in `src/test/runnerConfig.ts`, inside the same checks; no `any`; the current code passes `tsc --noEmit` (V15) |
+| **I. Full-Stack TypeScript Strictness** | Strict TS, no `any`, shared types | ⚠️ No test code and no type-check script exist | ✅ Pass | `tsconfig.test.json` covers `src/`, `tests/` and `vitest.config.ts` (since `fb78fd0`; until then the tests sat under `tsconfig.json` `include`); `pnpm run typecheck` added; shared test types in `tests/helpers/types.ts` with the `T` prefix; the runner configuration is test code and lives in `tests/helpers/runnerConfig.ts`, inside the same checks; no `any`; the current code passes `tsc --noEmit` (V15) |
 | **II. Security & Auth Priority** | Zero-trust auth, parameterized SQL via `pg` | ✅ Pass | ✅ Pass | Tests authenticate through the real middleware and satisfy CSRF; nothing is stubbed (FR-028); every value a test sends is a bound parameter (FR-039); tokens are minted with the application's own `generateToken` |
 | **III. Component-Driven UI & State** | Frontend Zustand / react-hook-form | ✅ N/A | ✅ N/A | Backend-only plan; no client file changes |
 | **IV. Relational Data Integrity** | Schema only through `db-migrate`; no leaked structure | ✅ Pass | ✅ Pass, one note | The test database is built only by `pnpm run migrate:test`, which calls `db-migrate` through the `test` environment (FR-008) and refuses `DATABASE_URL` (N6). The suite issues no DDL. Every error body asserted carries no constraint, table, column or SQL (FR-025). The note is in Complexity Tracking: the fault check of SC-008 disables a trigger by hand on the throwaway database and reverts it in the same step |
@@ -85,52 +85,64 @@ specs/014-testing/
 
 ```text
 server/
-├── vitest.config.ts                     # NEW (A1): NODE_ENV and TZ only; re-exports the test object from src/test/runnerConfig.ts
+├── vitest.config.ts                     # NEW (A1): NODE_ENV and TZ only; re-exports the test object from tests/helpers/runnerConfig.ts
+├── tsconfig.test.json                   # NEW (after A2): the type check of src/, tests/ and vitest.config.ts; `pnpm run typecheck`
 ├── database.json                        # MODIFY (A1): adds the `test` environment (TEST_PG_* only)
-├── package.json                         # MODIFY (A1): 5 devDependencies; scripts test, test:coverage, test:watch, typecheck, migrate:test
-├── eslint.config.js                     # MODIFY (A1): its `files` pattern also covers vitest.config.ts
+├── package.json                         # MODIFY (A1): 5 devDependencies; scripts test, test:coverage, test:watch, typecheck, migrate:test; lint and prettier also cover tests/
+├── eslint.config.js                     # MODIFY (A1): its `files` pattern also covers vitest.config.ts and tests/**/*.ts
 ├── TESTING.md                           # NEW (G): the test guide (FR-040)
-└── src/
-    ├── app.ts                           # NEW (A1): the Express application, `export default app` (src/index.ts:1-110 moved, line 20 excepted)
-    ├── index.ts                         # MODIFY (A1): scheduled jobs, listen, graceful shutdown, signals (today :20 and :112-168)
-    ├── configs/config.ts                # MODIFY (A1): pg_* from TEST_PG_* when node_env is 'test'
-    ├── database/pool.ts                 # MODIFY (A1): asserts the _test suffix before `new Pool` in test mode
-    ├── middlewares/rateLimiter.ts       # MODIFY (A1): createRateLimiter(buildOptions); pass-through in test mode
-    ├── utilities/
-    │   ├── testDatabase.ts              # NEW (A1): TEST_DATABASE_SUFFIX, isTestDatabaseName, assertTestDatabaseName
-    │   ├── activityCursor.ts            # NEW (C): moved verbatim from models/post.ts:18-32
-    │   ├── messageCursor.ts             # NEW (F): moved verbatim from models/message.ts:24-57
-    │   ├── pagination.test.ts           # NEW (B)   unit
-    │   ├── activityCursor.test.ts       # NEW (C)   unit
-    │   ├── pgError.test.ts              # NEW (E)   unit
-    │   ├── messageCursor.test.ts        # NEW (F)   unit
-    │   ├── ssrfGuard.test.ts            # NEW (F)   unit
-    │   ├── uploadValidation.test.ts     # NEW (F)   unit
-    │   └── extractHashtags.test.ts      # NEW (F)   unit
-    ├── middlewares/
-    │   ├── validations/activityCursor.ts        # NEW (C): activityCursorValidator; the one behavior change
-    │   ├── idempotency.api.test.ts             # NEW (B)   api
-    │   └── error.api.test.ts                    # NEW (E)   api
-    ├── models/
-    │   ├── post.ts                      # MODIFY (C): imports the activity cursor codec
-    │   ├── message.ts                   # MODIFY (F): imports the composite cursor codec
-    │   ├── reset.test.ts                # NEW (A2)  model: the reset and the reference data
-    │   ├── share.test.ts                # NEW (B)   model
-    │   ├── share.counters.test.ts       # NEW (B)   model
-    │   ├── post.feed.test.ts            # NEW (C)   model
-    │   ├── timestamps.pin.test.ts       # NEW (C)   model: FR-043a
-    │   ├── like.test.ts                 # NEW (D)   model
-    │   ├── bookmark.test.ts             # NEW (D)   model
-    │   ├── onConflict.test.ts           # NEW (D)   model
-    │   ├── staleCounts.pin.test.ts      # NEW (D)   model: FR-043b
-    │   ├── errorPropagation.test.ts     # NEW (E)   model
+├── src/
+│   ├── app.ts                           # NEW (A1): the Express application, `export default app` (src/index.ts:1-110 moved, line 20 excepted)
+│   ├── index.ts                         # MODIFY (A1): scheduled jobs, listen, graceful shutdown, signals (today :20 and :112-168)
+│   ├── configs/config.ts                # MODIFY (A1): pg_* from TEST_PG_* when node_env is 'test'
+│   ├── database/pool.ts                 # MODIFY (A1): asserts the _test suffix before `new Pool` in test mode
+│   ├── utilities/
+│   │   ├── testDatabase.ts              # NEW (A1): TEST_DATABASE_SUFFIX, isTestDatabaseName, assertTestDatabaseName
+│   │   ├── activityCursor.ts            # NEW (C): moved verbatim from models/post.ts:18-32
+│   │   └── messageCursor.ts             # NEW (F): moved verbatim from models/message.ts:24-57
+│   ├── middlewares/
+│   │   ├── rateLimiter.ts               # MODIFY (A1): createRateLimiter(buildOptions); pass-through in test mode
+│   │   └── validations/activityCursor.ts        # NEW (C): activityCursorValidator; the one behavior change
+│   ├── models/
+│   │   ├── post.ts                      # MODIFY (C): imports the activity cursor codec
+│   │   └── message.ts                   # MODIFY (F): imports the composite cursor codec
+│   └── routes/apis/posts.routes.ts      # MODIFY (C): activityCursorValidator on /feed and /user/:user_id
+└── tests/                               # NEW: every test and helper, by layer; excluded from coverage; moved here from src/ by fb78fd0
+    ├── setup/
+    │   └── suite.test.ts                # (A1) the suite setup tests, FR-011 and FR-038
+    ├── unit/
+    │   ├── pagination.test.ts           # NEW (B)
+    │   ├── activityCursor.test.ts       # NEW (C)
+    │   ├── pgError.test.ts              # NEW (E)
+    │   ├── messageCursor.test.ts        # NEW (F)
+    │   ├── ssrfGuard.test.ts            # NEW (F)
+    │   ├── uploadValidation.test.ts     # NEW (F)
+    │   ├── extractHashtags.test.ts      # NEW (F)
+    │   ├── concurrency.test.ts          # NEW (A2, outside the task list): mapWithConcurrentLimit
+    │   ├── authFingerprint.test.ts      # NEW (b575402, outside the task list)
+    │   ├── rateLimiterHandler.test.ts   # NEW (b575402, outside the task list)
+    │   └── uploadAuth.test.ts           # NEW (b575402, outside the task list)
+    ├── model/
+    │   ├── reset.test.ts                # NEW (A2): the reset and the reference data
+    │   ├── user.test.ts                 # NEW (A2): the 404s of the user model
+    │   ├── share.test.ts                # NEW (B)
+    │   ├── share.counters.test.ts       # NEW (B)
+    │   ├── post.feed.test.ts            # NEW (C)
+    │   ├── timestamps.pin.test.ts       # NEW (C): FR-043a
+    │   ├── like.test.ts                 # NEW (D)
+    │   ├── bookmark.test.ts             # NEW (D)
+    │   ├── onConflict.test.ts           # NEW (D)
+    │   ├── staleCounts.pin.test.ts      # NEW (D): FR-043b
+    │   ├── errorPropagation.test.ts     # NEW (E)
     │   └── message.{send,conversations,history,read,delete,requests,blocks,deletedUser}.test.ts   # NEW (F), 8 files
-    ├── controllers/
+    ├── api/
     │   ├── shares.api.test.ts           # NEW (A2: two smoke tests; B: complete)
-    │   ├── posts.feed.api.test.ts       # NEW (C)   api
-    │   └── message.api.test.ts          # NEW (F)   api
-    ├── routes/apis/posts.routes.ts      # MODIFY (C): activityCursorValidator on /feed and /user/:user_id
-    └── test/                            # NEW: shared test support; excluded from coverage
+    │   ├── idempotency.api.test.ts      # NEW (B)
+    │   ├── posts.feed.api.test.ts       # NEW (C)
+    │   ├── error.api.test.ts            # NEW (E)
+    │   └── message.api.test.ts          # NEW (F)
+    ├── tsconfig.json                    # NEW (E): extends tsconfig.test.json for this folder alone
+    └── helpers/
         ├── env.ts                       # (A1) loads and checks .env.test
         ├── preflight.ts                 # (A1) FR-009: detect and instruct
         ├── globalSetup.ts               # (A1) env, preflight, per-run media folder, teardown
@@ -144,13 +156,12 @@ server/
         ├── api.ts                       # (A2) apiClient: bearer token and CSRF for a fixture user
         ├── concurrency.ts               # (A2) poolConcurrency, mapWithConcurrentLimit
         ├── types.ts                     # (A1, extended in A2) shared test types (T* prefix)
-        ├── suite.test.ts                # (A1) the suite setup tests, FR-011 and FR-038
         └── fakes/
             ├── redis.ts                 # (A1) replaces src/database/redis.ts in every test context
             └── linkPreview.ts           # (A1) replaces the link-preview service instance
 ```
 
-**Structure Decision**: Tests are co-located with the code they verify under `server/src/`, as `spec.md` Assumptions settle, so the existing lint, prettier and TypeScript `include` cover them with no script change. Shared support lives in one directory, `src/test/`, named so that no production module imports it. The three layers are told apart by file name, not by directory: `*.test.ts` under `src/models/` is the model layer, `*.api.test.ts` anywhere under `src/` the API layer, and every other `*.test.ts` under `src/` the unit layer, so that no test file is left without a project (FR-016). `vitest.config.ts` sits at the package root and holds only the two environment assignments. The `test` object lives in `src/test/runnerConfig.ts`, inside `tsconfig.json` `include` and the lint and prettier globs, and those two scripts and the `files` pattern of `eslint.config.js` are widened to cover the root file as well. The test guide is `server/TESTING.md`, because no markdown file exists under `server/`; the root README links to it.
+**Structure Decision**: Tests and their helpers live under `server/tests/`, apart from the production code, in four layer folders (`setup/`, `unit/`, `model/`, `api/`) and `helpers/`. This reverses the first decision: the plan co-located the tests with the code under `server/src/`, as `spec.md` Assumptions settled, and `fb78fd0` (2026-12-14, after Phase A2) moved them out, keeping `tsconfig.json` isolated to `src/` with a `tsconfig.test.json` for the tests. A suite setup test names every test file left under `src/`. Shared support lives in one directory, `tests/helpers/`, named so that no production module imports it. The layers are told apart by directory: `tests/model/` is the model layer, `tests/api/` the API layer, `tests/unit/` the unit layer, and `unit` is also the catch-all that collects every `*.test.ts` under `tests/` that the other three do not, so that no test file is left without a project (FR-016). `vitest.config.ts` sits at the package root and holds only the two environment assignments. The `test` object lives in `tests/helpers/runnerConfig.ts`. `tsconfig.test.json` covers `src/`, `tests/` and `vitest.config.ts`, and the lint and prettier scripts and the `files` pattern of `eslint.config.js` cover `tests/**/*.ts` and the root file. The test guide is `server/TESTING.md`, because no markdown file exists under `server/`; the root README links to it.
 
 ---
 
@@ -159,7 +170,7 @@ server/
 1. **Start.** `vitest.config.ts` assigns `NODE_ENV=test` and `TZ=UTC`, whatever the shell holds (V1).
 2. **Global setup, once, in the main process.** `loadTestEnvironment()` loads and checks `.env.test`. `checkTestDatabase()` opens one short-lived connection of its own and confirms that the database answers and holds exactly the committed migrations. A per-run media folder is created. Any failure prints one block that ends with the command that fixes it, and no test is loaded (V8).
 3. **Per test file, in a worker.** `setup.ts` loads `.env.test` again, re-assigns `TZ` and `DM_STORAGE_DIR`, registers the two module fakes with `vi.mock` (V3), and resets the fakes before every test.
-4. **Projects in order** (V2): `setup` (group 0), `unit` (1, files in parallel), `model` (2, one file at a time), `api` (3, one file at a time). `unit` is the catch-all: it collects every `*.test.ts` under `src/` that the other three do not, so a test file that no project collects cannot exist (V19), and `useTestDatabase()` refuses a file that runs outside the two sequential projects (V20).
+4. **Projects in order** (V2): `setup` (group 0), `unit` (1, files in parallel), `model` (2, one file at a time), `api` (3, one file at a time). `unit` is the catch-all: it collects every `*.test.ts` under `tests/` that the other three do not, so a test file that no project collects cannot exist (V19), and `useTestDatabase()` refuses a file that runs outside the two sequential projects (V20).
 5. **Inside a database file.** `useTestDatabase()` truncates every application table before each test, keeps `roles`, `permissions`, `role_permissions` and `migrations`, pins the session zone to `UTC` on every new connection, and ends the pool after the last test.
 6. **Verdict.** The default reporter prints. `failClosedReporter` walks every test and sets a non-zero exit code for any test that did not plainly run and pass (V5).
 7. **Teardown.** The per-run folder is removed; the attachment tests have emptied it after each test. A file that left a handle behind cannot keep the run alive (V18).
@@ -205,9 +216,9 @@ Tests come first where there is something to build: each seam in Phase A1, its r
 
 - **Scope**:
   - `package.json`: five devDependencies; scripts `test`, `test:coverage`, `test:watch`, `typecheck`, `migrate:test`; the `lint`, `prettier` and `prettier:check` scripts and `eslint.config.js` cover `vitest.config.ts`. `pnpm install` must report no ignored build script for the new packages (`pnpm-workspace.yaml` has `allowBuilds`).
-  - `vitest.config.ts` and `src/test/runnerConfig.ts`, `failClosedReporter.ts`, `coverageSets.ts`.
-  - `src/test/env.ts`, `preflight.ts`, `globalSetup.ts`, `setup.ts`, `migrateTestDatabase.ts`, `fakes/redis.ts`, `fakes/linkPreview.ts`.
-  - Test first: `src/test/suite.test.ts`. Then the production rows 1 to 6 of the table above, one at a time, each turned green by its own test: `testDatabase.ts`, the `config.ts` mapping, the `pool.ts` guard, the `database.json` environment, the `app.ts` split, `createRateLimiter`.
+  - `vitest.config.ts` and `tests/helpers/runnerConfig.ts`, `failClosedReporter.ts`, `coverageSets.ts`.
+  - `tests/helpers/env.ts`, `preflight.ts`, `globalSetup.ts`, `setup.ts`, `migrateTestDatabase.ts`, `fakes/redis.ts`, `fakes/linkPreview.ts`.
+  - Test first: `tests/setup/suite.test.ts`. Then the production rows 1 to 6 of the table above, one at a time, each turned green by its own test: `testDatabase.ts`, the `config.ts` mapping, the `pool.ts` guard, the `database.json` environment, the `app.ts` split, `createRateLimiter`.
   - The local `server/.env.test` (never committed) and the one-time setup of quickstart section 2.
 - **Verification Gate A1**:
   - The gate above exits 0, with `suite.test.ts` the only test file.
@@ -217,9 +228,9 @@ Tests come first where there is something to build: each seam in Phase A1, its r
 ### Phase A2: Database helpers, fixtures and the smoke path
 
 - **Scope**:
-  - `src/test/types.ts`, `db.ts`, `fixtures.ts`, `api.ts`, `concurrency.ts`.
-  - `src/models/reset.test.ts`: after a reset every application table is empty except the three seeded ones, which hold 5, 11 and 28 rows; a row written before is gone; the session zone is `UTC` and the Node zone is `UTC`.
-  - `src/controllers/shares.api.test.ts`, two smoke tests: `401` without credentials, `200` with a minted token and CSRF.
+  - `tests/helpers/types.ts`, `db.ts`, `fixtures.ts`, `api.ts`, `concurrency.ts`.
+  - `tests/model/reset.test.ts`: after a reset every application table is empty except the three seeded ones, which hold 5, 11 and 28 rows; a row written before is gone; the session zone is `UTC` and the Node zone is `UTC`.
+  - `tests/api/shares.api.test.ts`, two smoke tests: `401` without credentials, `200` with a minted token and CSRF.
   - `pnpm run test:coverage` is run once to record the starting numbers. No threshold passes yet; that is expected.
 - **Verification Gate A2**:
   - The gate above exits 0.
@@ -229,11 +240,11 @@ Tests come first where there is something to build: each seam in Phase A1, its r
 ### Phase B: Area 1, shares and their counters
 
 - **Scope**:
-  - `src/utilities/pagination.test.ts` (FR-034).
-  - `src/models/share.test.ts` (FR-019): repost, quote post, idempotent duplicate, self-share `23514`, missing post `23503`, unshare, idempotent unshare, re-share, `isShared`, the who-shared list with next and previous pages.
-  - `src/models/share.counters.test.ts` (FR-020): 100 concurrent shares by distinct users end at exactly 100; concurrent unshares end at exactly 0 and never below; a deleted sharer's account decrements every post they shared; a deleted original post removes its shares. "Only the triggers maintain the counter" is proven without DDL: a raw `INSERT` into `shares` raises the counter by one, `ShareModel.share` raises it by exactly one, `unshare` lowers it by one.
-  - `src/controllers/shares.api.test.ts`, completed (FR-030), including 100 users sharing one post through the API at once, which is the concurrency check spec 011 left as T035.
-  - `src/middlewares/idempotency.api.test.ts` (FR-032): replay, invalid key, the `GET` and `DELETE` guard exercised with the real middleware on a small application built inside the test, because no such route mounts it, `409` through a held claim, fail-open through each of the two switches of the fake, and 30 rapid requests with no `429`.
+  - `tests/unit/pagination.test.ts` (FR-034).
+  - `tests/model/share.test.ts` (FR-019): repost, quote post, idempotent duplicate, self-share `23514`, missing post `23503`, unshare, idempotent unshare, re-share, `isShared`, the who-shared list with next and previous pages.
+  - `tests/model/share.counters.test.ts` (FR-020): 100 concurrent shares by distinct users end at exactly 100; concurrent unshares end at exactly 0 and never below; a deleted sharer's account decrements every post they shared; a deleted original post removes its shares. "Only the triggers maintain the counter" is proven without DDL: a raw `INSERT` into `shares` raises the counter by one, `ShareModel.share` raises it by exactly one, `unshare` lowers it by one.
+  - `tests/api/shares.api.test.ts`, completed (FR-030), including 100 users sharing one post through the API at once, which is the concurrency check spec 011 left as T035.
+  - `tests/api/idempotency.api.test.ts` (FR-032): replay, invalid key, the `GET` and `DELETE` guard exercised with the real middleware on a small application built inside the test, because no such route mounts it, `409` through a held claim, fail-open through each of the two switches of the fake, and 30 rapid requests with no `429`.
   - Closes T013, T014, T016, T017, T018, T020, T021, T032 and T035 of spec 011.
 - **Verification Gate B**:
   - The gate above exits 0.
@@ -242,10 +253,10 @@ Tests come first where there is something to build: each seam in Phase A1, its r
 ### Phase C: Area 2, the unified feed and the one behavior change
 
 - **Scope**:
-  - `src/utilities/activityCursor.ts` moved verbatim (production row 7), with `src/utilities/activityCursor.test.ts` (FR-034).
-  - `src/models/post.feed.test.ts` (FR-021): posts and shares interleaved most-recent-first; item type, sharer attribution, embedded original post; per-viewer state; followed authors only, with a share by an unfollowed user absent; ten pages and more across items that share a timestamp, no skip and no duplicate in either direction; `index()` returns only original posts.
-  - `src/models/timestamps.pin.test.ts` (FR-043a), the only test allowed to change a time zone. It restores `UTC` in `finally`.
-  - Test first: `src/controllers/posts.feed.api.test.ts` (FR-043c) is written and seen failing, since the malformed cursor still answers `200` or `500`. Then `activityCursorValidator` is added to the two routes and the test turns green.
+  - `src/utilities/activityCursor.ts` moved verbatim (production row 7), with `tests/unit/activityCursor.test.ts` (FR-034).
+  - `tests/model/post.feed.test.ts` (FR-021): posts and shares interleaved most-recent-first; item type, sharer attribution, embedded original post; per-viewer state; followed authors only, with a share by an unfollowed user absent; ten pages and more across items that share a timestamp, no skip and no duplicate in either direction; `index()` returns only original posts.
+  - `tests/model/timestamps.pin.test.ts` (FR-043a), the only test allowed to change a time zone. It restores `UTC` in `finally`.
+  - Test first: `tests/api/posts.feed.api.test.ts` (FR-043c) is written and seen failing, since the malformed cursor still answers `200` or `500`. Then `activityCursorValidator` is added to the two routes and the test turns green.
   - Closes T026, T027, T028 and T033 of spec 011.
 - **Verification Gate C**:
   - The gate above exits 0, also under `TZ=Asia/Ho_Chi_Minh` and `TZ=America/New_York` (quickstart 4.4).
@@ -254,9 +265,9 @@ Tests come first where there is something to build: each seam in Phase A1, its r
 ### Phase D: Area 3, `ON CONFLICT` idempotency and counters
 
 - **Scope**:
-  - `src/models/like.test.ts` and `src/models/bookmark.test.ts` (FR-022): add and remove, idempotency, the counter after every toggle and under concurrent toggles, never negative, list pagination, `isLiked`, `isBookmarked`.
-  - `src/models/onConflict.test.ts` (FR-024): shares, likes, bookmarks, blocks and conversation-state upserts. A duplicate inserts nothing and leaves counters and state unchanged, sequentially and when attempts run concurrently. Concurrency never exceeds `poolConcurrency()`.
-  - `src/models/staleCounts.pin.test.ts` (FR-043b): for each count that application code maintains, a cascade delete leaves it too high. The rows are direct fixtures, so no recounting code runs.
+  - `tests/model/like.test.ts` and `tests/model/bookmark.test.ts` (FR-022): add and remove, idempotency, the counter after every toggle and under concurrent toggles, never negative, list pagination, `isLiked`, `isBookmarked`.
+  - `tests/model/onConflict.test.ts` (FR-024): shares, likes, bookmarks, blocks and conversation-state upserts. A duplicate inserts nothing and leaves counters and state unchanged, sequentially and when attempts run concurrently. Concurrency never exceeds `poolConcurrency()`.
+  - `tests/model/staleCounts.pin.test.ts` (FR-043b): for each count that application code maintains, a cascade delete leaves it too high. The rows are direct fixtures, so no recounting code runs.
 - **Verification Gate D**:
   - The gate above exits 0.
   - Quickstart section 7. The pin test's name says it records a known gap, and no test asserts the stale value as correct.
@@ -264,9 +275,9 @@ Tests come first where there is something to build: each seam in Phase A1, its r
 ### Phase E: Area 4, database errors at the HTTP boundary
 
 - **Scope**:
-  - `src/utilities/pgError.test.ts` (FR-034): every mapping, the cause-chain walk, metadata extraction.
-  - `src/models/errorPropagation.test.ts` (FR-025): a database error leaves each model with the original error as its `cause`.
-  - `src/middlewares/error.api.test.ts` (FR-025): producer one through the real application (self-share to `422` by the share controller; a self-message raised inside a transaction to `422` by the message model); producer two through the real `errorMiddleware` mounted on a small application built inside the test, for mapped, transient and unmapped codes; no body carries database detail.
+  - `tests/unit/pgError.test.ts` (FR-034): every mapping, the cause-chain walk, metadata extraction.
+  - `tests/model/errorPropagation.test.ts` (FR-025): a database error leaves each model with the original error as its `cause`.
+  - `tests/api/error.api.test.ts` (FR-025): producer one through the real application (self-share to `422` by the share controller; a self-message raised inside a transaction to `422` by the message model); producer two through the real `errorMiddleware` mounted on a small application built inside the test, for mapped, transient and unmapped codes; no body carries database detail.
 - **Verification Gate E**:
   - The gate above exits 0.
   - Quickstart section 8, and faults 3 and 4 fail the gate.
@@ -274,10 +285,10 @@ Tests come first where there is something to build: each seam in Phase A1, its r
 ### Phase F: Area 5, Direct Messages
 
 - **Scope**:
-  - `src/utilities/messageCursor.ts` moved verbatim (production row 8), with `src/utilities/messageCursor.test.ts`.
-  - `src/utilities/ssrfGuard.test.ts`, `uploadValidation.test.ts` (tiny real JPEG, PNG and WebP files held as constants), and `extractHashtags.test.ts`, the one utility that belongs to no risk area, so it is written last.
+  - `src/utilities/messageCursor.ts` moved verbatim (production row 8), with `tests/unit/messageCursor.test.ts`.
+  - `tests/unit/ssrfGuard.test.ts`, `uploadValidation.test.ts` (tiny real JPEG, PNG and WebP files held as constants), and `extractHashtags.test.ts`, the one utility that belongs to no risk area, so it is written last.
   - Eight model files (FR-023): send, conversations, history, read, delete, requests, blocks, and visibility after a participant's account is deleted.
-  - `src/controllers/message.api.test.ts` (FR-031).
+  - `tests/api/message.api.test.ts` (FR-031).
   - Closes T027, T035 and T039 of spec 012 and its account-deletion check. T040 is a benchmark and stays manual.
   - `src/models/message.ts` is the largest measured file. Its coverage is read from the first test file on, not at the end.
 - **Verification Gate F**:

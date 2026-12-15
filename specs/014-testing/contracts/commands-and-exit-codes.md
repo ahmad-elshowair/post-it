@@ -11,10 +11,10 @@ All commands run from `server/`, because the repository has no root workspace. T
 | `pnpm test` | `vitest run` | The single command. One pass over unit, model and API tests, in that order after the suite setup tests. The merge gate of the constitution |
 | `pnpm run test:coverage` | `vitest run --coverage` | The same run, plus the coverage report and the thresholds |
 | `pnpm run test:watch` | `vitest` | Watch mode, for writing one test |
-| `pnpm run typecheck` | `tsc --noEmit -p tsconfig.json` | Type-checks `src/`, tests included, under the strict configuration |
-| `pnpm run migrate:test` | `tsx src/test/migrateTestDatabase.ts` | Prepares `post_it_test`. The only command that migrates the test database |
+| `pnpm run typecheck` | `tsc --noEmit -p tsconfig.test.json` | Type-checks `src/`, `tests/` and `vitest.config.ts` under the strict configuration; `tsconfig.test.json` extends `tsconfig.json` |
+| `pnpm run migrate:test` | `tsx tests/helpers/migrateTestDatabase.ts` | Prepares `post_it_test`. The only command that migrates the test database |
 
-`pnpm test <filter>` and `pnpm run test:watch` are for development. A filtered run is not the gate. No `--` before the arguments: pnpm 12 passes it to the script, and Vitest then drops everything after it and runs every test. The `lint`, `prettier` and `prettier:check` scripts are unchanged except that their patterns, and the `files` pattern of `eslint.config.js`, also cover `vitest.config.ts`.
+`pnpm test <filter>` and `pnpm run test:watch` are for development. A filtered run is not the gate. No `--` before the arguments: pnpm 12 passes it to the script, and Vitest then drops everything after it and runs every test. The `lint`, `prettier` and `prettier:check` scripts are unchanged except that their patterns, and the `files` pattern of `eslint.config.js`, also cover `tests/**/*.ts` and `vitest.config.ts`.
 
 ## 2. Exit codes
 

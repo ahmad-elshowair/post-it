@@ -97,7 +97,7 @@ All five exit 0. The run ends with a `Test Files` line and a `Tests` line that c
 
 ### 4.2 What the smoke path proves
 
-`src/test/suite.test.ts` runs first, once, and needs no database:
+`tests/setup/suite.test.ts` runs first, once, and needs no database:
 
 | Test in `suite.test.ts` | Proves |
 |---|---|
@@ -111,16 +111,16 @@ All five exit 0. The run ends with a `Test Files` line and a `Tests` line that c
 | the reporter finds a skipped, a todo, a focused and an unfinished test in hand-built modules | FR-039 |
 | the five `pg_*` values of `config.ts` equal the five `TEST_PG_*` values under `NODE_ENV=test` | FR-007 |
 | the suite file runs in the `setup` project, before every other file | FR-011 |
-| no file under `src/` ends in `.spec.ts` | FR-001, FR-002 |
+| no file under `src/` or `tests/` ends in `.spec.ts`, and no test file is left under `src/` | FR-001, FR-002 |
 | the module `src/database/redis.ts` resolves to the fake object itself | FR-033 |
 | every model and API test file calls `useTestDatabase()`, and no other test file imports the pool | FR-016 |
 | each layer holds at least one test file on disk (true from Gate B on) | FR-001 |
 
-The last five rows are guards on the layout itself. A test file that no project collects would never run, and nothing in the output would say so, so `unit` collects every `*.test.ts` under `src/` that the other three projects do not. These cases prove what the catch-all alone cannot: the project order, the file suffix, the fake, the database helper, and that no layer has lost all of its files.
+The last five rows are guards on the layout itself. A test file that no project collects would never run, and nothing in the output would say so, so `unit` collects every `*.test.ts` under `tests/` that the other three projects do not. These cases prove what the catch-all alone cannot: the project order, the file suffix, the fake, the database helper, and that no layer has lost all of its files.
 
-`src/models/reset.test.ts` then proves the reset on the real database: after it, every application table other than `roles`, `permissions` and `role_permissions` is empty, those three hold 5, 11 and 28 rows, and a row written before the reset is gone (FR-012, FR-013).
+`tests/model/reset.test.ts` then proves the reset on the real database: after it, every application table other than `roles`, `permissions` and `role_permissions` is empty, those three hold 5, 11 and 28 rows, and a row written before the reset is gone (FR-012, FR-013).
 
-`src/controllers/shares.api.test.ts` holds two smoke tests at this gate: a share request without credentials gets `401` with `{ message, error }`, and one with a minted token gets `200` with `{ success: true, data: { share_id, … } }`. That is the whole path: application, real authentication, CSRF helper, fixtures, database.
+`tests/api/shares.api.test.ts` holds two smoke tests at this gate: a share request without credentials gets `401` with `{ message, error }`, and one with a minted token gets `200` with `{ success: true, data: { share_id, … } }`. That is the whole path: application, real authentication, CSRF helper, fixtures, database.
 
 ### 4.3 The run refuses before any test **[snapshot]**
 
@@ -188,7 +188,7 @@ mv .env .env.aside; pnpm test; code=$?; mv .env.aside .env; echo "exit=$code"
 
 ### 4.6 Fail closed (FR-002, FR-039)
 
-Create `src/services/zz-temporary.test.ts` with one variant at a time. No project names that directory: the file is collected by `unit`, the catch-all project, which the first row proves.
+Create `tests/zz-temporary.test.ts` with one variant at a time. No project names the root of `tests/`: the file is collected by `unit`, the catch-all project, which the first row proves. A file under `src/` would fail for another reason: the suite setup tests name every test file left there.
 
 ```ts
 import { describe, it, expect } from 'vitest';
@@ -207,10 +207,10 @@ describe('temporary', () => {
 | A test that calls `ctx.skip()` while running | Non-zero. The test is named |
 | No temporary file, `pnpm test zz-nothing-here` | `No test files found, exiting with code 1` |
 | The file renamed `zz-temporary.spec.ts` | Non-zero. A suite setup test names the file: only `*.test.ts` is collected |
-| The file emptied down to `import pool from '../database/pool.js';` and one passing test | Non-zero. A suite setup test names the file: only a model or API test may import the pool |
-| In `src/test/setup.ts`, the `vi.mock` factory of the Redis module returns a copy of the fake client (`{ ...fakeClient }`) | Non-zero. The suite setup test that compares the Redis module with the fake object fails. Put the factory back |
+| The file emptied down to `import pool from '../src/database/pool.js';` and one passing test | Non-zero. A suite setup test names the file: only a model or API test may import the pool |
+| In `tests/helpers/setup.ts`, the `vi.mock` factory of the Redis module returns a copy of the fake client (`{ ...fakeClient }`) | Non-zero. The suite setup test that compares the Redis module with the fake object fails. Put the factory back |
 
-Then delete the file: `rm src/services/zz-temporary.test.ts`. `git status --short` shows nothing for it.
+Then delete the file: `rm tests/zz-temporary.test.ts`. `git status --short` shows nothing for it.
 
 ### 4.7 Nothing is left behind (FR-003, FR-014)
 

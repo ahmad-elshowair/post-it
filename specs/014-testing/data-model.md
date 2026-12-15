@@ -28,15 +28,15 @@ A run moves through five states. Each later state is entered only if the previou
 |---|---|---|
 | 1. Start | `vitest.config.ts` assigns `NODE_ENV=test` and `TZ=UTC` | Cannot fail |
 | 2. Global setup | `.env.test` is loaded and checked (FR-007, FR-010); the temporary media folder is created; the preflight runs (FR-009) | Exit non-zero, the message ends with the command that prepares the database, and no test is loaded (FR-009) |
-| 3. Projects, in order | `setup` (group 0), `unit` (1, the catch-all: every `*.test.ts` under `src/` that the other three do not collect), `model` (2), `api` (3) | A failing test is recorded with its name, file and assertion (FR-005). `useTestDatabase()` refuses a file that runs outside `model` or `api`, before it resets anything |
+| 3. Projects, in order | `setup` (group 0), `unit` (1, the catch-all: every `*.test.ts` under `tests/` that the other three do not collect), `model` (2), `api` (3) | A failing test is recorded with its name, file and assertion (FR-005). `useTestDatabase()` refuses a file that runs outside `model` or `api`, before it resets anything |
 | 4. Report | Every test is checked: executed, and not skipped, todo or focused | `process.exitCode = 1`, each offending test named (FR-039) |
 | 5. Teardown | Each test file has already ended its pool; the global teardown removes the media folder | The process exits on its own (FR-003) |
 
-The verdict is non-zero when any of these holds: a test failed; the run was interrupted; zero tests executed; a test was skipped, marked todo or focused; the global setup threw. A test file that no project collects cannot exist: `unit` collects every `*.test.ts` under `src/` that the other three projects do not (V19). A threshold failure makes only the coverage command non-zero (`pnpm test` does not collect coverage, FR-004).
+The verdict is non-zero when any of these holds: a test failed; the run was interrupted; zero tests executed; a test was skipped, marked todo or focused; the global setup threw. A test file that no project collects cannot exist: `unit` collects every `*.test.ts` under `tests/` that the other three projects do not (V19). A threshold failure makes only the coverage command non-zero (`pnpm test` does not collect coverage, FR-004).
 
 ## 3. The rows fixtures write
 
-`src/test/fixtures.ts` defines one factory and one inserter per row. The table lists what the factory sets; every other column takes its database default, and any field can be overridden. The type column marks the two time types the feed mixes (FR-043a).
+`tests/helpers/fixtures.ts` defines one factory and one inserter per row. The table lists what the factory sets; every other column takes its database default, and any field can be overridden. The type column marks the two time types the feed mixes (FR-043a).
 
 | Factory and inserter | Table | Columns the factory sets | Type notes and constraints |
 |---|---|---|---|
@@ -73,7 +73,7 @@ The counts are an independent source of truth: they are counted from the migrati
 
 ## 5. The in-process idempotency store
 
-`src/test/fakes/redis.ts` holds a `Map` from key to `{ value, expiresAt }`.
+`tests/helpers/fakes/redis.ts` holds a `Map` from key to `{ value, expiresAt }`.
 
 **Key.** `idem:<userId>:<METHOD>:<routePath>:<key>`, as the middleware builds it (`src/middlewares/idempotency.ts:64-65`). `routePath` is the route pattern, not the concrete path: `/api/shares/:post_id`.
 
@@ -121,20 +121,20 @@ The test guide lists these with placeholders only. `DM_STORAGE_DIR` is deliberat
 | `dev` (unchanged) | `PG_PORT`, `PG_HOST`, `PG_USER`, `PG_PASSWORD`, `PG_DATABASE` |
 | `test` (new) | `TEST_PG_PORT`, `TEST_PG_HOST`, `TEST_PG_USER`, `TEST_PG_PASSWORD`, `TEST_PG_DATABASE` |
 
-Neither environment defines a `url`. `src/test/migrateTestDatabase.ts` refuses to run while `DATABASE_URL` is set, because db-migrate applies that variable over every environment of this file (`node_modules/db-migrate/lib/config.js:136-141`); it otherwise belongs to no environment.
+Neither environment defines a `url`. `tests/helpers/migrateTestDatabase.ts` refuses to run while `DATABASE_URL` is set, because db-migrate applies that variable over every environment of this file (`node_modules/db-migrate/lib/config.js:136-141`); it otherwise belongs to no environment.
 
-**Vitest projects** (`server/vitest.config.ts`, whose `test` object is exported from `src/test/runnerConfig.ts`).
+**Vitest projects** (`server/vitest.config.ts`, whose `test` object is exported from `tests/helpers/runnerConfig.ts`).
 
 | Project | Files | Files in parallel | `sequence.groupOrder` | Coverage |
 |---|---|---|---|---|
-| `setup` | `src/test/suite.test.ts` | one file | 0 | none |
-| `unit` | every `src/**/*.test.ts` that the other three do not collect | yes | 1 | utilities measured set |
-| `model` | `src/models/**/*.test.ts` | no | 2 | models measured set |
-| `api` | `src/**/*.api.test.ts` | no | 3 | controllers measured set |
+| `setup` | `tests/setup/suite.test.ts` | one file | 0 | none |
+| `unit` | every `tests/**/*.test.ts` that the other three do not collect | yes | 1 | utilities measured set |
+| `model` | `tests/model/**/*.test.ts` | no | 2 | models measured set |
+| `api` | `tests/api/**/*.test.ts` | no | 3 | controllers measured set |
 
-The three patterns are written once. `model` and `api` use theirs as `include`; `unit` has `include: ['src/**/*.test.ts']` and `exclude: [...configDefaults.exclude, <the three patterns>]`, so every `*.test.ts` under `src/` belongs to exactly one project.
+The three patterns are written once. `model` and `api` use theirs as `include`; `unit` has `include: ['tests/**/*.test.ts']` and `exclude: [...configDefaults.exclude, <the three patterns>]`, so every `*.test.ts` under `tests/` belongs to exactly one project.
 
-**Measured sets** (`src/test/coverageSets.ts`, FR-037).
+**Measured sets** (`tests/helpers/coverageSets.ts`, FR-037).
 
 | Layer | Files | Baseline, each of statements, functions, branches and lines, per file |
 |---|---|---|
@@ -151,4 +151,4 @@ The three patterns are written once. `model` and `api` use theirs as `include`; 
 5. The suite opens no connection to Redis and makes no outbound request (FR-015, FR-033).
 6. Nothing a test writes lands outside the test database and the per-run temporary folder (FR-014).
 7. A run ends with no open pool, listener, server socket, timer or file handle (FR-003).
-8. Every test file under `src/` belongs to exactly one project, and a file that uses the database runs in `model` or `api`; in any other project the run fails before that file resets anything (FR-016).
+8. Every test file under `tests/` belongs to exactly one project, and a file that uses the database runs in `model` or `api`; in any other project the run fails before that file resets anything (FR-016).

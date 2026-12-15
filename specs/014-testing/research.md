@@ -1,5 +1,7 @@
 # Research & Architectural Decisions: Server Automated Test Framework & Coverage Backfill
 
+> **Reading note (2026-12-15).** `fb78fd0` (2026-12-14, after Phase A2) moved every test and helper from under `src/` to `server/tests/` (`setup/`, `unit/`, `model/`, `api/` and `helpers/`), added `tsconfig.test.json` and widened the lint and prettier globs. The decisions below are written with the paths of that layout. The verified facts V1 to V21 are the record of what was measured on 2026-12-11 and 2026-12-12 and keep the paths, globs and specifiers of that day.
+
 **Feature**: 014-testing | **Date**: 2026-12-12 | **Spec**: [spec.md](./spec.md) (authoritative, including `## Clarifications`)
 **Input**: `spec.md` (FR-001 to FR-045, SC-001 to SC-009), [checklists/testing.md](./checklists/testing.md) (40/40), [checklists/requirements.md](./checklists/requirements.md) (16/16)
 **Status**: complete. `spec.md` leaves no open clarification; every unknown below was resolved by reading the code or by running a throwaway experiment.
@@ -12,7 +14,7 @@ The Step 5 prompt says to follow `spec.md` where its seed notes disagree with it
 
 | Seed note (Step 5 prompt or playbook) | What `spec.md` says | What this plan does |
 |---|---|---|
-| `ioredis-mock` only if Step 3 picks the mock | Step 3 chose an in-process fake that replaces `src/database/redis.ts` (FR-033) | No `ioredis-mock`. A small hand-written fake in `src/test/fakes/redis.ts` (section 8) |
+| `ioredis-mock` only if Step 3 picks the mock | Step 3 chose an in-process fake that replaces `src/database/redis.ts` (FR-033) | No `ioredis-mock`. A small hand-written fake in `tests/helpers/fakes/redis.ts` (section 8) |
 | Commit `.env.test.example` after adding a `.gitignore` exception | No example file is committed; the variables are listed in the test guide (FR-010, clarification of 2026-12-12) | No example file and no `.gitignore` change. `server/.env.test` is already ignored by `.gitignore:6` (`.env*`) |
 | Thresholds utilities 90, models 80, controllers 70 | They apply to exactly the files FR-037 names, on lines, statements, functions and branches | Per-file thresholds over the measured sets, each of the four measures named (section 14) |
 | `dotenv-cli` only if `.env.test` feeds `db-migrate` | The `database.json` `test` environment reads `TEST_PG_*` only (FR-008); the test command never migrates (FR-009) | No `dotenv-cli`. `pnpm run migrate:test` loads the file itself and refuses a database name without `_test` (section 16) |
@@ -57,14 +59,14 @@ The versions of V16 are what was current when this was written. The implementati
 
 | Project | Runs | Files | Parallelism | `sequence.groupOrder` |
 |---|---|---|---|---|
-| `setup` | the suite setup tests of FR-011, the guards of FR-001, FR-016, FR-033 and FR-038 | `src/test/suite.test.ts` | one file | 0 |
-| `unit` | pure unit tests, no I/O; the catch-all project | every `src/**/*.test.ts` that the other three do not collect: not under `src/models/`, not `*.api.test.ts`, not the suite file | files in parallel | 1 |
-| `model` | model integration tests on `post_it_test` | `src/models/**/*.test.ts` | one file at a time | 2 |
-| `api` | API tests through the Express application | `src/**/*.api.test.ts` | one file at a time | 3 |
+| `setup` | the suite setup tests of FR-011, the guards of FR-001, FR-016, FR-033 and FR-038 | `tests/setup/suite.test.ts` | one file | 0 |
+| `unit` | pure unit tests, no I/O; the catch-all project | every `tests/**/*.test.ts` that the other three do not collect: not under `tests/model/`, not under `tests/api/`, not the suite file | files in parallel | 1 |
+| `model` | model integration tests on `post_it_test` | `tests/model/**/*.test.ts` | one file at a time | 2 |
+| `api` | API tests through the Express application | `tests/api/**/*.test.ts` | one file at a time | 3 |
 
-`src/test/setup.ts` and `src/test/globalSetup.ts` are set once at the root, so every project gets them.
+`tests/helpers/setup.ts` and `tests/helpers/globalSetup.ts` are set once at the root, so every project gets them.
 
-**Why `unit` is the catch-all.** The first version of this layout gave `unit` one directory, `src/utilities/`, and that left a hole: a project that matches nothing, or a test file that no project includes, leaves the run green (V19). Four patterns that each name one directory cannot promise that every test file has a home, and the runner's own list of collected files cannot be read back from a test or from the global setup. So the three patterns are written once: `model` and `api` use theirs as `include`, and `unit` takes every `*.test.ts` under `src/` except those three strings and Vitest's default exclusions. By construction a test file under `src/` then belongs to exactly one project. Four suite rules close what is left: `suite.test.ts` asserts that it runs in `setup` and that no `*.spec.ts` exists; `useTestDatabase()` refuses a file that runs outside `model` or `api` (V20), so a mistyped pattern fails the run instead of moving database tests into the parallel project; a suite case reads every test file on disk and names one that uses the database outside those two layers; and, from Gate B on, a suite case asks that each layer still holds at least one test file.
+**Why `unit` is the catch-all.** The first version of this layout gave `unit` one directory, `src/utilities/`, and that left a hole: a project that matches nothing, or a test file that no project includes, leaves the run green (V19). Four patterns that each name one directory cannot promise that every test file has a home, and the runner's own list of collected files cannot be read back from a test or from the global setup. So the three patterns are written once: `model` and `api` use theirs as `include`, and `unit` takes every `*.test.ts` under `tests/` except those three strings and Vitest's default exclusions. By construction a test file under `tests/` then belongs to exactly one project. Four suite rules close what is left: `suite.test.ts` asserts that it runs in `setup` and that no `*.spec.ts` exists; `useTestDatabase()` refuses a file that runs outside `model` or `api` (V20), so a mistyped pattern fails the run instead of moving database tests into the parallel project; a suite case reads every test file on disk and names one that uses the database outside those two layers; and, from Gate B on, a suite case asks that each layer still holds at least one test file.
 
 **Rationale.** FR-011 asks the suite setup tests to run once per run before any other test; V2 shows `groupOrder` delivers exactly that. FR-016 forbids concurrent use of the shared database: the two projects that touch it are each sequential and sit in different groups, so a model file and an API file can never overlap. Unit files keep the default parallelism, which is what keeps that layer inside the five-second budget of FR-036.
 
@@ -72,7 +74,7 @@ The versions of V16 are what was current when this was written. The implementati
 
 - *One project, `fileParallelism: false` everywhere.* Simplest, but it serialises the unit layer and gives no ordering guarantee for the setup tests.
 - *Separate configuration files per layer.* Three commands to keep in step, against the single pass of FR-001.
-- *Test files under `server/tests/`.* The spec's Assumptions settle this: tests are co-located under `src/`, so the existing lint, prettier and `include` of the server cover them with no script change.
+- *Test files under `server/tests/`.* Rejected when this was written: the spec's Assumptions settled co-location under `src/`, so the existing lint, prettier and `include` of the server covered the tests with no script change. Adopted later: `fb78fd0` (2026-12-14, after Phase A2) moved every test and helper to `server/tests/` and added `tsconfig.test.json`, with the lint and prettier globs widened (Clarifications of `spec.md`, session 2026-12-15).
 - *A suite test that lists the files on disk and matches each against the four patterns.* The first idea for closing the hole. It needs a second glob matcher that copies the runner's semantics, and it compares what is on disk with what the patterns say, not with what the runner collected.
 
 ## 4. A verdict that fails closed
@@ -81,7 +83,7 @@ The versions of V16 are what was current when this was written. The implementati
 
 1. `allowOnly: false`. A focused test fails the run and is named (V6). The option defaults to on outside CI, so it is set explicitly.
 2. `passWithNoTests: false`. No matching file exits 1 (V7).
-3. A custom reporter, `src/test/failClosedReporter.ts`, added beside the default one. In `onTestRunEnd` it walks every test module and every test and sets `process.exitCode = 1` when it finds a test whose `options.mode` is not `run`, or whose `result().state` is neither `passed` nor `failed`, or a module whose `state()` is neither `passed` nor `failed`. It prints each offender's file and full name (V5).
+3. A custom reporter, `tests/helpers/failClosedReporter.ts`, added beside the default one. In `onTestRunEnd` it walks every test module and every test and sets `process.exitCode = 1` when it finds a test whose `options.mode` is not `run`, or whose `result().state` is neither `passed` nor `failed`, or a module whose `state()` is neither `passed` nor `failed`. It prints each offender's file and full name (V5).
 
 `retry` stays at its default of 0, as FR-005 requires. The reporter's walk is a pure function over the reported modules, so `suite.test.ts` proves it with hand-built module objects and the dirty runs of the quickstart prove the wiring.
 
@@ -95,7 +97,7 @@ The versions of V16 are what was current when this was written. The implementati
 
 ## 5. Test mode and the test environment
 
-**Decision.** The single command is `vitest run`. The first two statements of `vitest.config.ts` assign `NODE_ENV=test` and `TZ=UTC` (V1). `src/test/env.ts` is the one place that loads `.env.test`:
+**Decision.** The single command is `vitest run`. The first two statements of `vitest.config.ts` assign `NODE_ENV=test` and `TZ=UTC` (V1). `tests/helpers/env.ts` is the one place that loads `.env.test`:
 
 1. `dotenv.config({ path: '.env.test', override: true })`. A missing file throws a message that names the file and points to `server/TESTING.md`.
 2. It throws unless the resolved `NODE_ENV` is exactly `test`.
@@ -120,8 +122,8 @@ It runs in the global setup and again in every worker's setup file, before any a
 
 1. **The rule.** A new pure module, `src/utilities/testDatabase.ts`: `isTestDatabaseName(name)` and `assertTestDatabaseName(name)`, which throws an error naming the rejected database.
 2. **The pool.** `src/database/pool.ts` calls the assertion before `new Pool` when `config.node_env === 'test'` (`pool.ts:6-15`). The pool connects lazily, so a throw there happens before any connection exists.
-3. **The preflight** (FR-009), in `src/test/preflight.ts`, called from the global setup. With its own short-lived `pg.Client` built from `TEST_PG_*`, it checks that the database opens and then that the `migrations` table holds exactly the committed migrations. It closes the client in every case and reports one message whose last line is the command that fixes the situation.
-4. **The reset** (FR-012), in `src/test/db.ts`. `resetDatabase(target = pool)` asserts the suffix on `target.options.database`, the name the connection will really use, whatever the environment says. It then truncates every base table of the public schema except the three seeded ones and `migrations`.
+3. **The preflight** (FR-009), in `tests/helpers/preflight.ts`, called from the global setup. With its own short-lived `pg.Client` built from `TEST_PG_*`, it checks that the database opens and then that the `migrations` table holds exactly the committed migrations. It closes the client in every case and reports one message whose last line is the command that fixes the situation.
+4. **The reset** (FR-012), in `tests/helpers/db.ts`. `resetDatabase(target = pool)` asserts the suffix on `target.options.database`, the name the connection will really use, whatever the environment says. It then truncates every base table of the public schema except the three seeded ones and `migrations`.
 
 The list of tables comes from `pg_tables` at run time and is kept per process. `roles`, `permissions` and `role_permissions` are excluded because migrations seed them (`20260428153149-core-rbac-dictionary-up.sql:52-100`, `20260430150959-audit-log-up.sql:41-55`); `migrations` is db-migrate's own table. An empty list is refused.
 
@@ -140,7 +142,7 @@ Three details of db-migrate 0.11.14 shape the preflight. It stores each migratio
 **Decision.** Both zones are fixed by the suite, and one pin test may change them.
 
 - **Node process.** `process.env.TZ = 'UTC'` in `vitest.config.ts` (V1), assigned again in the setup file so that a test file which failed to restore the zone cannot affect the next one.
-- **Database session.** `src/test/db.ts` attaches a `connect` listener to the application pool. Each new connection first runs `SELECT set_config($1, $2, false)` with `TimeZone` and `UTC`. node-pg queues queries on a client, and the listener runs before the pool hands the client over, so the setting always precedes the first query of the test.
+- **Database session.** `tests/helpers/db.ts` attaches a `connect` listener to the application pool. Each new connection first runs `SELECT set_config($1, $2, false)` with `TimeZone` and `UTC`. node-pg queues queries on a client, and the listener runs before the pool hands the client over, so the setting always precedes the first query of the test.
 - **Fixtures.** Cursor-sensitive fixtures carry explicit timestamps; Direct Message fixtures pass them as strings so that microseconds survive.
 
 What the two zones actually do, measured (V14):
@@ -163,7 +165,7 @@ So a value read from a `timestamp` column moves with the Node zone and not with 
 
 **Decision.**
 
-- **Idempotency store.** `src/test/fakes/redis.ts` is a module with the same two exports as `src/database/redis.ts` (`redis.ts:39`, `:41`). The setup file registers `vi.mock('../database/redis.js', …)` once, so every importer gets the fake (V3). The module has three importers: the idempotency middleware, the limiters (off in test mode) and `services/permissionCache.ts`, which issues `get`, `setex`, `del` and `scanStream`. The fake implements `set(key, value, 'EX', seconds, 'NX')`, `get` and `setex`, which are the only three commands the middleware issues (`middlewares/idempotency.ts:68`, `:71`, `:118`), and `del`; it honours `NX` and the expiry, and keeps `isRedisConnected` a live `let` binding as the real module does (`redis.ts:17`). Any other command throws, so an unexpected caller fails by name. Controls: `reset()` (empties the store, restores both switches), `setConnected(false)` (only the flag drops: the fail-open branch of the middleware at `:53-62`), `setAvailable(false)` (only the commands reject: the fail-open branch at `:137-146`), `holdKey(…)` (a claim already held, for the 409 case) and `entries()`. The two switches are separate because the middleware checks the flag at `:53` before its `try` at `:67`: a switch that dropped the flag and rejected commands at once could never reach the catch. One case in `suite.test.ts` imports the module and asserts that it receives the fake object itself, so a registration that is removed, or that hands out a copy, fails the run (V21).
+- **Idempotency store.** `tests/helpers/fakes/redis.ts` is a module with the same two exports as `src/database/redis.ts` (`redis.ts:39`, `:41`). The setup file registers `vi.mock('../../src/database/redis.js', …)` once, so every importer gets the fake (V3). The module has three importers: the idempotency middleware, the limiters (off in test mode) and `services/permissionCache.ts`, which issues `get`, `setex`, `del` and `scanStream`. The fake implements `set(key, value, 'EX', seconds, 'NX')`, `get` and `setex`, which are the only three commands the middleware issues (`middlewares/idempotency.ts:68`, `:71`, `:118`), and `del`; it honours `NX` and the expiry, and keeps `isRedisConnected` a live `let` binding as the real module does (`redis.ts:17`). Any other command throws, so an unexpected caller fails by name. Controls: `reset()` (empties the store, restores both switches), `setConnected(false)` (only the flag drops: the fail-open branch of the middleware at `:53-62`), `setAvailable(false)` (only the commands reject: the fail-open branch at `:137-146`), `holdKey(…)` (a claim already held, for the 409 case) and `entries()`. The two switches are separate because the middleware checks the flag at `:53` before its `try` at `:67`: a switch that dropped the flag and rejected commands at once could never reach the catch. One case in `suite.test.ts` imports the module and asserts that it receives the fake object itself, so a registration that is removed, or that hands out a copy, fails the run (V21).
 - **Rate limiters.** `src/middlewares/rateLimiter.ts` builds six limiters at import (`:62`, `:81`, `:101`, `:123`, `:150`, `:189`). A small factory, `createRateLimiter(buildOptions)`, returns a pass-through middleware when `config.node_env === 'test'` and `rateLimit(buildOptions())` otherwise. Taking a function keeps the `RedisStore` from being constructed at all in test mode.
 
 **Rationale.** FR-033 wants one fake per isolated test context and no real Redis. The fake is reset before every test by the setup file. FR-029 wants no 429 and no wait: each limiter call would otherwise race a 200 ms timeout against a store that is not there (`rateLimiter.ts:16-29`).
@@ -191,7 +193,7 @@ So a value read from a `timestamp` column moves with the Node zone and not with 
 
 ## 11. Fixtures
 
-**Decision.** `src/test/fixtures.ts` offers two things per entity: a factory that returns a row and an inserter that writes it.
+**Decision.** `tests/helpers/fixtures.ts` offers two things per entity: a factory that returns a row and an inserter that writes it.
 
 - `makeUser`, `makePost`, `makeComment`, `makeShare`, `makeFollow`, `makeMessage` (and `makeLike`, `makeBookmark`, `makeBlock`, `makeConversationState` for the rows the reset and pin tests need) return plain objects. Every field can be overridden.
 - `createUser`, `createPost`, … write one row; `createUsers(n)`, `createPosts(n)` write many with one multi-row `INSERT`.
@@ -229,8 +231,8 @@ All values are bound parameters. The only identifiers a test composes into SQL a
 
 **Decision.**
 
-- `coverage.include` is `src/**/*.ts`; `src/test/**` and `src/**/*.test.ts` are excluded. Files no test loads are listed at 0% (V10), which is how FR-004 keeps the uncovered code visible.
-- `src/test/coverageSets.ts` holds the measured sets once: the four utilities, the four models and the two controllers of FR-037. The configuration builds `thresholds` from it, as one object with a glob key per layer, each entry naming `statements`, `functions`, `branches` and `lines` and setting `perFile: true` (V11, V12).
+- `coverage.include` is `src/**/*.ts`; `src/**/*.test.ts` are excluded, and the tests sit outside `include` under `tests/`. Files no test loads are listed at 0% (V10), which is how FR-004 keeps the uncovered code visible.
+- `tests/helpers/coverageSets.ts` holds the measured sets once: the four utilities, the four models and the two controllers of FR-037. The configuration builds `thresholds` from it, as one object with a glob key per layer, each entry naming `statements`, `functions`, `branches` and `lines` and setting `perFile: true` (V11, V12).
 - `suite.test.ts` fails when any file of a measured set is missing from disk, because a glob whose file is gone enforces nothing (V13).
 
 **Rationale.** US7 scenario 1 and SC-006 say "on every file in the layer's measured set", and per-file is the reading that satisfies them and FR-037 together. Naming the four measures is required by V10's first attempt: the plan does not rely on the numeric shorthand.
@@ -246,11 +248,11 @@ The two controllers have little slack. Measured with `@vitest/coverage-v8` 5.1.2
 
 ## 15. Test code under the project's standards
 
-**Decision.** Test files import `describe`, `it`, `expect`, `vi` and the hooks from `vitest` explicitly, so no `globals` option and no change to `tsconfig.json` is needed. Co-located tests are inside `include: ["./src"]` (`tsconfig.json:116`) and inside the lint and prettier globs (`package.json:12-15`). A `typecheck` script, `tsc --noEmit -p tsconfig.json`, is added so FR-039 has a command; V15 shows the current code passes it. The `test` object lives in `src/test/runnerConfig.ts`, inside `include` and both globs, and `server/vitest.config.ts` holds only the two environment assignments. The root file sits outside `include`, so it is not type-checked; the lint and prettier scripts and the `files` pattern of `eslint.config.js` are widened to cover it.
+**Decision.** Test files import `describe`, `it`, `expect`, `vi` and the hooks from `vitest` explicitly, so no `globals` option is needed. When this was written the tests were co-located under `src/`, inside `include: ["./src"]` and the lint and prettier globs; since `fb78fd0` they live under `tests/`, and `tsconfig.test.json` (which extends `tsconfig.json` with `noEmit` and `rootDir` `.`) covers `src/`, `tests/` and `vitest.config.ts`. A `typecheck` script, `tsc --noEmit -p tsconfig.test.json`, runs it so FR-039 has a command; V15 shows the current code passes it. The `test` object lives in `tests/helpers/runnerConfig.ts`, inside that `include` and both globs, and `server/vitest.config.ts` holds only the two environment assignments and is covered by the same three.
 
 ## 16. Preparing the test database
 
-**Decision.** `pnpm run migrate:test` runs `src/test/migrateTestDatabase.ts` with `tsx`, which is already a devDependency. The script loads `.env.test`, runs the same checks as `env.ts`, starts `db-migrate up -e test` as a child process with that environment, then runs the preflight and reports whether the database is ready. `database.json` gains the `test` environment with the five `TEST_PG_*` names, in the `{"ENV": "…"}` form the file already uses. The script refuses first when `DATABASE_URL` has a value, in its own environment or as an entry of `server/.env`, and the environment it hands to db-migrate never carries it.
+**Decision.** `pnpm run migrate:test` runs `tests/helpers/migrateTestDatabase.ts` with `tsx`, which is already a devDependency. The script loads `.env.test`, runs the same checks as `env.ts`, starts `db-migrate up -e test` as a child process with that environment, then runs the preflight and reports whether the database is ready. `database.json` gains the `test` environment with the five `TEST_PG_*` names, in the `{"ENV": "…"}` form the file already uses. The script refuses first when `DATABASE_URL` has a value, in its own environment or as an entry of `server/.env`, and the environment it hands to db-migrate never carries it.
 
 **Rationale.** FR-008's reason for `TEST_PG_*` holds only if nothing can point the command at `PG_*`, and SC-003 counts connections opened by test-database migrations too. A third way around `database.json` is `DATABASE_URL`: db-migrate parses it over every environment of the file, `test` included (`lib/config.js:136-141`), and it loads `server/.env` into its own process, where its dotenv leaves a variable the shell already set alone (`dotenv@5.0.1`, `lib/main.js:66-67`). So a `DATABASE_URL` in the shell, or one added to `server/.env` later, would send `migrate:test` to another database whatever `-e` says. Neither defines it today (key names checked on 2026-12-12). The script refuses rather than trust that it stays that way. A raw `db-migrate up -e test` cannot refuse a database name, and with a variable missing it fails with the driver's message rather than the cause (section 6). db-migrate loads `server/.env` with its own copy of dotenv 5 and offers no way to name another file (`api.js:47-49`), which is why something has to load `.env.test` for it.
 
