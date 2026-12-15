@@ -1,6 +1,6 @@
 # post-it Development Guidelines
 
-Auto-generated from all feature plans. Last updated: 2026-05-04
+Auto-generated from all feature plans. Last updated: 2026-12-15
 
 ## Active Technologies
 
@@ -111,8 +111,13 @@ A comment says what the code cannot. It never repeats what a name, a type or a s
 <!-- SPECKIT START -->
 ## Active Feature Plan
 
-- **Current spec**: [`specs/012-direct-messages/plan.md`](specs/012-direct-messages/plan.md) — Direct Messages. Planning artifacts complete (`spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/messages-api.md`, `quickstart.md`). Next: `/speckit.tasks` → `/speckit.analyze` → `/speckit.implement`.
+- **Current spec**: [`specs/014-testing/plan.md`](specs/014-testing/plan.md) — Testing & QA, complete and merged to `main` (PR #18, `f958eca`). Next: spec 015, Server Hardening & Known Gaps, from Step 0 (Pre-Spec Audit).
 <!-- SPECKIT END -->
 
 <!-- MANUAL ADDITIONS START -->
+## Hand-off between tools
+
+- Read `memory/where-i-stopped.md` at the start of every session and rewrite it before the session ends: where Ahmad stopped, the next steps, one line of history.
+- The Spec Kit prompts, the tracker and the status notes live in `playbook/spec-kit-database-upgrade/`; update `tracker.md` and the spec's own file after each finished step.
+- `memory/` and `playbook/` are local and git-ignored.
 <!-- MANUAL ADDITIONS END -->
