@@ -28,6 +28,10 @@ This spec establishes the server test infrastructure and the first automated cov
 - Q: Does the pre-merge checklist name the coverage command? (FR-040) → A: Yes, next to the test command, so the ratchet is a step someone runs.
 - Q: A server started with `NODE_ENV=test` would have every rate limiter off. Add a second variable that turns the limiters off instead? (FR-029) → A: No second variable. The test guide states that no deployed environment uses `NODE_ENV=test`.
 
+### Session 2026-12-15
+
+- Q: Where do the tests live? The Assumptions below settle co-location under `server/src/`, and `fb78fd0` (2026-12-14, after Phase A2) moved every test and helper out of it. → A: Recorded as implemented: tests and helpers live under `server/tests/`, by layer (`setup/`, `unit/`, `model/`, `api/`) and in `helpers/`; no test file sits under `src/`, and the suite setup tests name any that is left there. `tsconfig.test.json` covers `src/`, `tests/` and `vitest.config.ts` and `pnpm run typecheck` runs it; the lint and prettier scripts cover `tests/**/*.ts`. No requirement, success criterion or phase order changes.
+
 ---
 
 ## User Scenarios & Testing *(mandatory)*
@@ -288,7 +292,7 @@ A reviewer approves a pull request that changes server code or a migration. The 
 - **Constitution gate.** Constitution v1.4.0 already makes server tests binding (`pnpm test` from `server/` must exit 0; a missing script or a run with zero tests is a failure; tests must not be skipped or weakened). This spec is what makes that gate pass; it does not change the gate.
 - **Baseline.** Specs 003–012 are merged on `main`, including the feed-cursor fix and the bookmark-counter migration (PR #16). The tests pin that baseline.
 - **Fixed tooling.** The tooling named in FR-001 and FR-017 is fixed by the tech lead's acceptance criteria and is not re-litigated here; FR-001 records why each named alternative is rejected, so the plan does not reopen the choice. Test tooling is added as devDependencies only; no new runtime dependency is introduced.
-- **Where tests live.** Tests are co-located with the code they verify under `server/src/` (the convention recorded in spec 011), with shared helpers in a dedicated test support directory. Because they live under `src/`, the existing lint and formatting scripts and the TypeScript `include` of the server cover them automatically (there is no type-check script today; type-checking is run with the compiler in no-emit mode). The exact layout is a plan-level choice.
+- **Where tests live.** Tests are co-located with the code they verify under `server/src/` (the convention recorded in spec 011), with shared helpers in a dedicated test support directory. Because they live under `src/`, the existing lint and formatting scripts and the TypeScript `include` of the server cover them automatically (there is no type-check script today; type-checking is run with the compiler in no-emit mode). The exact layout is a plan-level choice. **Changed after implementation:** since `fb78fd0` (2026-12-14) the tests and helpers live under `server/tests/`, outside `src/`, covered by `tsconfig.test.json` and by the widened lint and formatting globs (Clarifications, session 2026-12-15).
 - **One command, run from the server package.** The repository has no root workspace, so `pnpm test` is run from `server/`.
 - **Time-zone hazard (decided: pin).** The suite fixes the database session time zone and the Node process time zone to UTC, fixtures carry explicit timestamps, and converting the nine `timestamp` columns to `timestamptz` is a follow-up spec, not part of this one.
 - **Cache-dependent paths.** Rate limiters are off in test mode (FR-029) and the idempotency store is an in-process fake (FR-033), so the suite needs no running Redis and never hangs on the cache.
