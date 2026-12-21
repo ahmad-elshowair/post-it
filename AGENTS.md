@@ -1,6 +1,6 @@
 # post-it Development Guidelines
 
-Auto-generated from all feature plans. Last updated: 2026-12-15
+Auto-generated from all feature plans. Last updated: 2026-12-21
 
 ## Active Technologies
 
@@ -111,7 +111,7 @@ A comment says what the code cannot. It never repeats what a name, a type or a s
 <!-- SPECKIT START -->
 ## Active Feature Plan
 
-- **Current spec**: [`specs/014-testing/plan.md`](specs/014-testing/plan.md) — Testing & QA, complete and merged to `main` (PR #18, `f958eca`). Next: spec 015, Server Hardening & Known Gaps, from Step 0 (Pre-Spec Audit).
+- **Current spec**: [`specs/014-testing/plan.md`](specs/014-testing/plan.md) — Testing & QA, complete and merged to `main` (PR #18, `f958eca`). Next: spec 015, Server Hardening & Known Gaps, from Step 2 (`/speckit-specify`); Steps 0 and 1 are done, and the constitution is at v1.7.0.
 <!-- SPECKIT END -->
 
 <!-- MANUAL ADDITIONS START -->
