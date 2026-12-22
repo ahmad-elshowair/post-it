@@ -1,6 +1,6 @@
 # post-it Development Guidelines
 
-Auto-generated from all feature plans. Last updated: 2026-12-21
+Auto-generated from all feature plans. Last updated: 2026-12-22
 
 ## Active Technologies
 
@@ -111,7 +111,7 @@ A comment says what the code cannot. It never repeats what a name, a type or a s
 <!-- SPECKIT START -->
 ## Active Feature Plan
 
-- **Current spec**: [`specs/014-testing/plan.md`](specs/014-testing/plan.md) — Testing & QA, complete and merged to `main` (PR #18, `f958eca`). Next: spec 015, Server Hardening & Known Gaps, from Step 2 (`/speckit-specify`); Steps 0 and 1 are done, and the constitution is at v1.7.0.
+- **Current spec**: [`specs/015-server-hardening/spec.md`](specs/015-server-hardening/spec.md) — Server Hardening & Known Gaps, specified on branch `015-server-hardening` (36 functional requirements; three markers left for Step 3). Next: Step 3 (`/speckit-clarify`); Steps 0, 1 and 2 are done, and the constitution is at v1.7.0.
 <!-- SPECKIT END -->
 
 <!-- MANUAL ADDITIONS START -->
@@ -119,5 +119,6 @@ A comment says what the code cannot. It never repeats what a name, a type or a s
 
 - Read `memory/where-i-stopped.md` at the start of every session and rewrite it before the session ends: where Ahmad stopped, the next steps, one line of history.
 - The Spec Kit prompts, the tracker and the status notes live in `playbook/spec-kit-database-upgrade/`; update `tracker.md` and the spec's own file after each finished step.
+- `GLOSSARY.md` at the repository root fixes the words the specs, the tests and the code share: read it before writing a spec or a plan, and add a term there when a spec coins or sharpens one.
 - `memory/` and `playbook/` are local and git-ignored.
 <!-- MANUAL ADDITIONS END -->
