@@ -10,7 +10,7 @@ All endpoints are mounted under `/api/shares` (`routes.use('/shares', shares)` i
 
 Creates a share (simple repost or quote post). Idempotent.
 
-**Auth**: required · **Middleware**: `authorize_user`, `contentCreationLimiter`, `idempotency`, `validateShare`, `validationMiddleware`
+**Auth**: required · **Middleware**: `authorize_user`, `contentCreationLimiter`, `idempotency`, `validateShareCreation`, `validationMiddleware`
 
 **Path**: `:post_id` (UUID, snake_case — matches `bookmarks`/`likes` convention)
 
@@ -63,15 +63,15 @@ Paginated list of users who shared a post, most-recent-first.
 
 **Path**: `:post_id` (UUID)
 
-**Query**: `limit`, `cursor`, `direction` (standard cursor-pagination options; `limit` capped at 50, +1 for `has_more`)
+**Query**: `limit`, `cursor`, `direction` (standard cursor-pagination options; `limit` clamped at 50, +1 for `hasMore`)
 
 **Response** (`200`): paginated envelope of sharer objects:
 ```json
 {
   "data": [
-    { "user_id": "...", "user_name": "...", "first_name": "...", "last_name": "...", "picture": "...", "shared_at": "2026-06-15T12:00:00Z" }
+    { "share_id": "...", "user_id": "...", "user_name": "...", "first_name": "...", "last_name": "...", "picture": "...", "shared_at": "2026-06-15T12:00:00Z" }
   ],
-  "pagination": { "next_cursor": "...", "previous_cursor": "...", "has_more": true }
+  "pagination": { "nextCursor": "...", "previousCursor": "...", "hasMore": true }
 }
 ```
 - Ordered by `shares.created_at DESC, share_id DESC` (tie-break on `share_id` for equal timestamps, mirroring the feed cursor). Uses `idx_shares_post_created`. No `COUNT(*)` (Principle VIII).
@@ -80,7 +80,7 @@ Paginated list of users who shared a post, most-recent-first.
 
 ## `GET /api/shares/is-shared/:post_id` — check share status
 
-Whether the authenticated user has shared a given post. For single-post views (feeds use the inlined `is_shared` field — FR-021).
+Whether the authenticated user has shared a given post. For single-post views (feeds use the inlined `isShared` field — FR-021).
 
 **Auth**: required · **Middleware**: `authorize_user`, `validateShare`, `validationMiddleware`
 
@@ -88,7 +88,7 @@ Whether the authenticated user has shared a given post. For single-post views (f
 
 **Response** (`200`):
 ```json
-{ "data": { "is_shared": true } }
+{ "data": { "isShared": true } }
 ```
 
 ---
@@ -106,7 +106,7 @@ Not a new endpoint — the existing feed/timeline responses gain share items int
 | `shared_by_user_name` | `null` | sharer's `user_name` |
 | `share_commentary` | `null` | `shares.commentary` |
 | `number_of_shares` | post's count | original post's count |
-| `is_liked` / `is_bookmarked` / `is_shared` | viewer state (EXISTS) | viewer state (EXISTS) |
+| `is_liked` / `is_bookmarked` / `isShared` | viewer state (EXISTS) | viewer state (EXISTS) |
 | embedded original post fields | n/a (it IS the post) | `post_id`, `description`, `image`, author… |
 
 - Pagination: composite cursor `base64("${activity_at}|${activity_id}")`, ordered `activity_at DESC, activity_id DESC`.
