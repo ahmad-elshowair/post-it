@@ -111,7 +111,7 @@ A comment says what the code cannot. It never repeats what a name, a type or a s
 <!-- SPECKIT START -->
 ## Active Feature Plan
 
-- **Current spec**: [`specs/015-server-hardening/spec.md`](specs/015-server-hardening/spec.md) — Server Hardening & Known Gaps, reconciled on branch `015-server-hardening` (37 functional requirements, 19 success criteria, 0 `[NEEDS CLARIFICATION]` markers, 102/102 checklist items verified). Next: Step 5 (`/speckit-plan`); Steps 0, 1, 2, 3, 4 and 4b are done, and the constitution is at v1.7.0.
+- **Current plan**: [`specs/015-server-hardening/plan.md`](specs/015-server-hardening/plan.md) — Server Hardening & Known Gaps on branch `015-server-hardening` (37 FRs, 19 SCs, 0 `[NEEDS CLARIFICATION]` markers, 102/102 checklist items verified; `research.md`, `data-model.md`, `quickstart.md`, and 3 `contracts/` files generated). Next: Step 6 (`/speckit-tasks`); Steps 0, 1, 2, 3, 4, 4b and 5 are done, and the constitution is at v1.7.0.
 <!-- SPECKIT END -->
 
 <!-- MANUAL ADDITIONS START -->
