@@ -28,10 +28,10 @@ A named set of permissions. Five are built in and cannot be deleted: `user`, `mo
 The link between one user and one role. A user holds each role at most once (spec 005).
 
 **Holder**:
-A user who currently holds a given role. "The last super admin" means the last holder of `super_admin` in the whole system, not one user's last assignment (spec 015).
+A user who currently holds a given role. "The last active super admin" means the last holder of `super_admin` in the whole system who is not also a suspended account (`banned`), not one user's last assignment (spec 015).
 
 **Super admin**:
-A holder of the `super_admin` role, the only role that can manage and assign roles. The system always keeps at least one (specs 005, 015).
+A holder of the `super_admin` role, the only role that can manage and assign roles. The system always keeps at least one active holder across role revocation, account deletion, and suspension (specs 005, 015).
 
 **Password hash**:
 What the server keeps for a password. It never leaves the server: no response carries it, whatever else a response carries about a user (spec 015).
@@ -53,7 +53,7 @@ The list a signed-in user sees first: the posts of the users they follow and the
 _Avoid_: home feed, news feed, timeline (for the unified feed alone)
 
 **Activity time**:
-The instant the unified feed orders an item by. For a share it is the instant of the share; for a post it is the post's update time (specs 011, 015).
+The instant the unified feed orders an item by. For a share it is the instant of the share; for a post it is the post's update time. Likes, bookmarks, and counter triggers do not alter a post's update time, so it strictly reflects creation and content edits (specs 011, 015).
 
 **Like**:
 A user's reaction to a post. A user can like a post once, and liking it does not change the post's update time (spec 015).

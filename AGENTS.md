@@ -1,6 +1,6 @@
 # post-it Development Guidelines
 
-Auto-generated from all feature plans. Last updated: 2026-12-22
+Auto-generated from all feature plans. Last updated: 2026-12-25
 
 ## Active Technologies
 
@@ -111,7 +111,7 @@ A comment says what the code cannot. It never repeats what a name, a type or a s
 <!-- SPECKIT START -->
 ## Active Feature Plan
 
-- **Current spec**: [`specs/015-server-hardening/spec.md`](specs/015-server-hardening/spec.md) — Server Hardening & Known Gaps, specified on branch `015-server-hardening` (36 functional requirements; three markers left for Step 3). Next: Step 3 (`/speckit-clarify`); Steps 0, 1 and 2 are done, and the constitution is at v1.7.0.
+- **Current spec**: [`specs/015-server-hardening/spec.md`](specs/015-server-hardening/spec.md) — Server Hardening & Known Gaps, clarified on branch `015-server-hardening` (37 functional requirements, 19 success criteria, 0 `[NEEDS CLARIFICATION]` markers). Next: Step 4 (`/speckit-checklist`); Steps 0, 1, 2 and 3 are done, and the constitution is at v1.7.0.
 <!-- SPECKIT END -->
 
 <!-- MANUAL ADDITIONS START -->
