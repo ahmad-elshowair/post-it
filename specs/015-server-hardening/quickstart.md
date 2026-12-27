@@ -45,7 +45,7 @@ psql -d post_it_test -Atc "
 # Expected output: 12
 
 # 4. Verify up -> down -> up round trip cleanly removes and restores triggers/constraints/types
-env -u DATABASE_URL node node_modules/db-migrate/bin/db-migrate down -e test -c 2
+env -u DATABASE_URL node --env-file=.env.test node_modules/db-migrate/bin/db-migrate down -e test -c 2
 psql -d post_it_test -Atc "
   SELECT count(*) FROM pg_trigger
   WHERE NOT tgisinternal AND tgname LIKE 'trg_maintain_%';
@@ -127,7 +127,7 @@ pnpm exec vitest run \
   tests/api/auth.api.test.ts
 
 # 2. Verify zero dead UNAUTHENTICATED guards across all controllers (FR-031 / N7)
-rg -n "UNAUTHENTICATED|Authentication required|User [Aa]uthentication [Rr]equired|AUTHENTICATION REQUIRED|UNAUTHORIZED!" src/controllers/
+rg -n "UNAUTHENTICATED|Authentication required|User [Aa]uthentication [Rr]equired|AUTHENTICATION REQUIRED|UNAUTHORIZED!|User ID is required|User ID is Missing" src/controllers/
 # Expected: 0 matches
 
 # 3. Verify zero ts-node references remain (FR-032 / N8)
@@ -135,8 +135,8 @@ rg -n "ts-node" package.json tsconfig.json pnpm-lock.yaml
 # Expected: 0 matches
 
 # 4. Verify server/public/images and server/storage were NOT polluted by tests
-git status --short public/ storage/
-# Expected: empty output
+git status --short public/ && (test ! -d storage || test -z "$(find storage -type f)")
+# Expected: empty output and exit 0
 
 # 5. Full Phase D gate
 pnpm run typecheck && pnpm exec tsc --noEmit -p tsconfig.json && pnpm run lint && pnpm run prettier:check && pnpm test
@@ -155,7 +155,7 @@ For each fault below: apply temporarily -> run the targeted test -> confirm **FA
 | 1 | Reintroduce nested `pool.connect()` inside `UserModel.assertUserExists` | `server/src/models/user.ts` | `pnpm exec vitest run tests/model/singleConnection.test.ts` | **FAIL** |
 | 2 | Reintroduce manual `UPDATE posts SET number_of_likes = number_of_likes + ...` in `LikeModel.like` | `server/src/models/like.ts` | `pnpm exec vitest run tests/model/like.test.ts tests/model/staleCounts.pin.test.ts` | **FAIL** (double-count) |
 | 3 | Reintroduce `updated_at = NOW()` inside `LikeModel.like` | `server/src/models/like.ts` | `pnpm exec vitest run tests/model/post.feed.test.ts` | **FAIL** (`updated_at` moved) |
-| 4 | Skip `assertNotLastActiveSuperAdmin` in `roles.controller.ts:revokeRole` | `server/src/controllers/roles.controller.ts` | `pnpm exec vitest run tests/api/roles.api.test.ts` | **FAIL** (0 active `super_admin`) |
+| 4 | Skip `assertNotLastActiveSuperAdmin` in `RoleModel.revokeRole` | `server/src/models/role.ts` | `pnpm exec vitest run tests/api/roles.api.test.ts` | **FAIL** (0 active `super_admin`) |
 | 5 | Restore `req.file.originalname` in filename construction | `server/src/routes/apis/upload.routes.ts` | `pnpm exec vitest run tests/api/upload.api.test.ts` | **FAIL** (non-UUID / traversal) |
 | 6 | Restore `SELECT *` (exposing `password`) in `UserModel.getUserByUsername` | `server/src/models/user.ts` | `pnpm exec vitest run tests/api/users.api.test.ts` | **FAIL** (hash leaked) |
 

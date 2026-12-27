@@ -11,7 +11,7 @@ All cursor-paginated endpoints below execute **zero `SELECT COUNT(*)` queries** 
 | Rule | Exact Specification | Examples Accepted | Examples Rejected (`400`) |
 |---|---|---|---|
 | Max encoded cursor length | `<= 512` characters | Any valid cursor issued by server | `513+` char string |
-| Timestamp format (`ts` / `at`) | `/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3,6})?Z$/` + UTC calendar round-trip check | `2026-01-01T12:34:56.789Z`, `2026-01-01T12:34:56.123456Z` | `"2024"`, `"2026-01-01T12:34:56Z"`, `"2026-01-01T12:34:56+07:00"`, `"2026-02-30T00:00:00.000Z"`, `"2026-01-01T12:34:56.1234567Z"` |
+| Timestamp format (`ts` / `at`) | `/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/` + UTC calendar round-trip check | `2026-01-01T12:34:56.789Z`, `2026-01-01T12:34:56.123456Z` | `"2024"`, `"2026-01-01T12:34:56Z"`, `"2026-01-01T12:34:56+07:00"`, `"2026-02-30T00:00:00.000Z"`, `"2026-01-01T12:34:56.1234567Z"` |
 | `uuid` key format | `/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i` | `11111111-1111-4111-8111-111111111111` | `not-a-uuid`, `""`, `11111111-...:22222222-...` |
 | `conversation_key` format | `<uuid>:<uuid>` where `parts[0].toLowerCase() < parts[1].toLowerCase()` | `00000000-...-0001:00000000-...-0002` | single UUID, reversed pair (`b:a`), self pair (`a:a`), extra colon |
 
@@ -64,7 +64,7 @@ Backward compatibility: 3-digit millisecond UTC timestamps issued before Spec 01
 - **Invalid/unknown cursor**: non-UUID format OR anchor row missing/out-of-scope throws `AppError('Invalid pagination cursor', 400)`.
 - **Microsecond anchor fidelity**: Anchor lookup selects `to_char(<ts_col> AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_ts, <id_col>` and filters via row-value tuple `(<ts_col>, <id_col>) < ($N::timestamptz, $M::uuid)` (`>` for `previous`).
 - **Limit clamping**: Controllers clamp `options.originalLimit = Math.min(options.originalLimit, 50); options.limit = options.originalLimit + 1`. (Note: `paginationValidator` already rejects query `limit > 50` with `400` on HTTP routes that mount it; clamping remains defense-in-depth in controllers and models.)
-- **Backward probe slice fix (`server/src/utilities/pagination.ts:createPaginationResult`)**: When `hasMore` is `true` on an already-reversed `previous` page, slice the trailing `originalLimit` rows (`data.slice(data.length - options.originalLimit)`) so the probe row at index `0` is dropped instead of the cursor-adjacent row.
+- **Backward probe slice fix (`server/src/utilities/pagination.ts:createPaginationResult`)**: Add an optional trailing parameter `probeAtStart = false`. When `probeAtStart` is `true` and `hasMore` is `true`, slice the trailing `originalLimit` rows (`data.slice(data.length - options.originalLimit)`) so the probe row at index `0` is dropped instead of the cursor-adjacent row. Only callers whose model reverses `previous` rows pass `options.direction === 'previous'` (`shares.controller.ts`, `bookmarks.controller.ts`, `posts.controller.ts:index`, `users.controller.ts:getUsers`); untouched non-reversing callers (`users.controller.ts:getFriends`, `follows.controller.ts:getFollowings`, `follows.controller.ts:getFollowers`) omit the parameter and remain byte-identical (`FR-034`).
 
 ---
 
@@ -81,6 +81,6 @@ Backward compatibility: 3-digit millisecond UTC timestamps issued before Spec 01
 Target file: `specs/011-shares-reposts/contracts/shares-api.md` (primary edits completed in Step 4b; Phase E verifies 100% parity):
 - `POST /api/shares/:post_id`: `validateShareCreation` (line 13); `422` self-share row present (line 29).
 - `DELETE /api/shares/:post_id`: `validateShare` (line 42).
-- `GET /api/shares/post/:post_id`: note `validateShare` middleware in Phase E sync (`shares.routes.ts:24`), `share_id` in example response, camelCase `hasMore`/`nextCursor`/`previousCursor`, `ORDER BY shares.created_at DESC, share_id DESC`.
+- `GET /api/shares/post/:post_id`: includes `validateShare` middleware (`:62`, matching `shares.routes.ts:24`), `share_id` in example response, camelCase `hasMore`/`nextCursor`/`previousCursor`, `ORDER BY shares.created_at DESC, share_id DESC`.
 - `GET /api/shares/is-shared/:post_id`: `validateShare`, `{ "data": { "isShared": true } }`.
-- Feed projection table: verify `is_shared` vs `isShared` matches actual `PostModel.feed` / `userPosts` SQL alias (`is_shared` in `post.ts:307, 329, 405, 429`).
+- Feed projection table: `:109` is synced to snake_case `is_shared`, matching actual `PostModel.feed` / `userPosts` SQL alias (`post.ts:307, 329, 405, 429` and `posts.feed.api.test.ts:103, 125`).

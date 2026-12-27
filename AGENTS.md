@@ -1,6 +1,6 @@
 # post-it Development Guidelines
 
-Auto-generated from all feature plans. Last updated: 2026-12-25
+Auto-generated from all feature plans. Last updated: 2026-12-27
 
 ## Active Technologies
 
@@ -111,7 +111,7 @@ A comment says what the code cannot. It never repeats what a name, a type or a s
 <!-- SPECKIT START -->
 ## Active Feature Plan
 
-- **Current plan**: [`specs/015-server-hardening/plan.md`](specs/015-server-hardening/plan.md) — Server Hardening & Known Gaps on branch `015-server-hardening` (37 FRs, 19 SCs, 0 `[NEEDS CLARIFICATION]` markers, 102/102 checklist items verified; `research.md`, `data-model.md`, `quickstart.md`, and 3 `contracts/` files generated). Next: Step 6 (`/speckit-tasks`); Steps 0, 1, 2, 3, 4, 4b and 5 are done, and the constitution is at v1.7.0.
+- **Current plan**: [`specs/015-server-hardening/tasks.md`](specs/015-server-hardening/tasks.md) — Server Hardening & Known Gaps on branch `015-server-hardening` (37 FRs, 19 SCs, 0 `[NEEDS CLARIFICATION]` markers, 102/102 checklist items verified, 49 tasks across Phases A–E, 20/20 `analyze.md` findings resolved). Next: Step 8 Phase A (`/speckit-implement`); Steps 0, 1, 2, 3, 4, 4b, 5, 6, 7 and 7b are done, and the constitution is at v1.7.0.
 <!-- SPECKIT END -->
 
 <!-- MANUAL ADDITIONS START -->

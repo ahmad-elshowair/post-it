@@ -42,12 +42,12 @@ All decisions below are grounded in live inspection of the repository (`server/`
 
 ## R3 — Counter Triggers, Lock Ordering & Model Deduplication (`FR-005–FR-011`, `FR-019`)
 
-- **Decision**: Install 10 `AFTER INSERT` / `AFTER DELETE` (`FOR EACH ROW`) PL/pgSQL triggers mirroring `server/migrations/sqls/20260622095316-shares-up.sql:46-75`, with `GREATEST(0, col - 1)` on every decrement, zero modifications to `posts.updated_at` or `users.updated_at`, and deterministic lock ordering on `follows`. Remove every duplicate application-level counter `UPDATE` from the models.
+- **Decision**: Install 10 `AFTER INSERT` / `AFTER DELETE` (`FOR EACH ROW`) PL/pgSQL triggers mirroring `server/migrations/sqls/20260622095316-shares-up.sql:46-75`, wrapping counter arithmetic in `COALESCE(col, 0)` with `GREATEST(0, COALESCE(col, 0) - 1)` on every decrement, enforcing `SET NOT NULL` on the 4 formerly nullable counter columns (`posts.number_of_likes`, `posts.number_of_comments`, `users.number_of_followers`, `users.number_of_followings`) after backfill (reverted with `DROP NOT NULL` in `down.sql`), zero modifications to `posts.updated_at` or `users.updated_at`, and deterministic lock ordering on `follows`. Remove every duplicate application-level counter `UPDATE` from the models.
 - **Rationale**:
   - **Lock ordering on `follows`**: Mutual follows (`A -> B` and `B -> A`) running concurrently would deadlock if Trigger 1 locks `A` then `B` while Trigger 2 locks `B` then `A`. Inside both `maintain_follow_counts_on_insert()` and `maintain_follow_counts_on_delete()`, compare `user_id_following < user_id_followed` (UUID comparison) and always execute the two `UPDATE users` statements in ascending `user_id` order (`IF NEW.user_id_following < NEW.user_id_followed THEN ... ELSE ... END IF`, and same with `OLD`).
   - **Cascade safety**: When a parent `posts` row is deleted, PostgreSQL deletes child rows (`likes`, `bookmarks`, `comments`, `post_tags`) via `ON DELETE CASCADE`. Their `AFTER DELETE` triggers run `UPDATE posts SET ... WHERE post_id = OLD.post_id`, which safely matches 0 rows with zero error and zero deadlock (the parent row lock is already held by the deleting transaction). `post_tags` deletes still decrement `tags.post_count` on surviving `tags` rows.
   - **Comment reply cascades**: `comments.parent_comment_id` has `ON DELETE CASCADE` (`20250430113309-comments-up.sql:16-18`). Deleting a parent comment with 3 replies fires the `AFTER DELETE FOR EACH ROW` trigger 4 times, decrementing `posts.number_of_comments` by exactly 4.
-  - **Multi-tag lock ordering**: `TagModel.syncPostTags` (`server/src/models/tag.ts`) will sort `toRemove` and `toAdd` deterministically by tag name before issuing `DELETE`/`INSERT` on `post_tags` so concurrent edits touching overlapping tag sets acquire `tags` row locks in the same order.
+  - **Multi-tag lock ordering**: `TagModel.syncPostTags` (`server/src/models/tag.ts`) will combine `toRemove` and `toAdd` tag mutations into one sorted list executed in a single deterministic ascending tag-name order so concurrent edits swapping tags (e.g., removing `#a`/adding `#b` vs removing `#b`/adding `#a`) acquire `tags` row locks in the same order without deadlocking.
   - **One-time backfill (`FR-009`)**: Reconciles all 6 columns plus `posts.number_of_shares` without modifying `updated_at` (note: `posts` and `users` have no `BEFORE UPDATE` `updated_at` trigger — only `reports` and `tags` do, verified on `post_it_test`).
   - **Model counter `UPDATE` removals** (single-maintainer invariant):
     - `server/src/models/like.ts:72-81` (`LikeModel.like` — removes `UPDATE posts SET number_of_likes = ..., updated_at = NOW()`)
@@ -79,9 +79,9 @@ All decisions below are grounded in live inspection of the repository (`server/`
     4. `PostModel.update` (`server/src/models/post.ts:205-228`) -> pass `connection` to `checkPostExist(id, connection)`.
     5. `PostModel.delete` (`server/src/models/post.ts:231-261`) -> pass `connection` to `checkPostExist(id, connection)`.
     6. `AuthModel.login` (`server/src/models/auth.ts:59-101`) -> pass `connection` to `user_model.updateOnlineStatus(user.user_id!, true, connection)`; also track `let inTransaction = false;` so `ROLLBACK` only executes after `BEGIN` has started (eliminates spurious rollback warnings on pre-transaction throws).
-    7. `RefreshTokenModel.rotateToken` (`server/src/models/refreshToken.ts:52-84`) -> accept `externalClient?: PoolClient` in `createToken(userId, fingerprintHash, expiresAt, externalClient?)` and pass `connection` from `rotateToken`. Revocation + successor insert now commit or roll back atomically (Article II).
+    7. `RefreshTokenModel.rotateToken` (`server/src/models/refreshToken.ts:52-84`) -> accept `externalClient?: PoolClient` in `createToken(userId, fingerprintHash, expiresAt, externalClient?)` and pass `connection` from `rotateToken`. Revocation + successor insert now commit or roll back atomically (Article II). Also add `RefreshTokenModel.verifyTokenStatus(userId, fingerprintHash): Promise<'valid' | 'revoked' | 'invalid'>`, and in `server/src/controllers/auth.controller.ts` (`refreshToken` `:222` and `checkAuthStatus` `:264`) call `await refresh_token_model.revokeAllUserTokens(decodeUser.id)` before `handleInvalidToken` whenever status is `'revoked'` (closing the Article II reuse-detection gap).
   - **Bonus catch during Step 5 audit**: `server/src/controllers/reports.controller.ts:46` calls `report_model.getById(id)` (which uses `pool.query`) after rolling back but before `connection.release()` in `finally`. Pass `connection` into `ReportModel.getById(reportId, externalClient?: PoolClient)` or run the lookup strictly after releasing `connection` so no handler ever holds one connection while checking out a second. Passing `externalClient?: PoolClient` is smaller and keeps `report_model.getById` aligned with the rest of `ReportModel`.
-  - **Automated invariant (`SC-004`, `SC-005`)**: Add `server/tests/model/singleConnection.test.ts` that overrides pool capacity to `max: 1` (using a dedicated single-connection check or mocking `pool.connect` solely to count active concurrent checkouts without mocking SQL execution — real PostgreSQL executes every query) and verifies all 7 methods, `revokeRole`, `assignRole(banned)`, `UserModel.delete`, and `rotateToken` mid-transaction failure injection.
+  - **Automated invariant (`SC-004`, `SC-005`)**: Add `server/tests/model/singleConnection.test.ts` that overrides pool capacity to `max: 1` (using a dedicated single-connection check or mocking `pool.connect` solely to count active concurrent checkouts without mocking SQL execution — real PostgreSQL executes every query) and verifies all 7 methods, `RoleModel.revokeRole`, `RoleModel.assignRole('banned')`, `reports.controller.ts` (`dismissReport`/`resolveReport` rollback calling `ReportModel.getById`), and `rotateToken` mid-transaction failure injection.
 - **Rationale**: Reuses the exact `externalClient?: PoolClient` idiom already established by `RoleModel` (`server/src/models/role.ts:43-336`) and `TagModel.findOrCreate` (`server/src/models/tag.ts:16-36`), with zero new abstractions.
 - **Alternatives considered**:
   - *`AsyncLocalStorage` implicit transaction context*: Rejected as hidden magic that obscures connection ownership and conflicts with `post-it`'s explicit SQL/client discipline.
@@ -105,7 +105,18 @@ All decisions below are grounded in live inspection of the repository (`server/`
     3. Because `pg-pool` throws `Error('timeout exceeded when trying to connect')` with `code === undefined`, `classifyPgError` returned `pgCode: 'UNKNOWN'`, so `errorMiddleware` emitted HTTP `500` instead of `503` + `Retry-After`.
 - **Decision**:
   1. Add `parsePositiveInt(raw: string | undefined, fallback: number): number` in `server/src/configs/config.ts` and apply it to `DB_CONNECTION_TIMEOUT_MS` (default `5000`), `DB_POOL_MAX` (default `20`), `DB_IDLE_TIMEOUT_MS` (default `30000`), `RATE_LIMIT_UPLOAD_WINDOW_MS` (default `60000`), and `RATE_LIMIT_UPLOAD_MAX` (default `10`). Invalid, zero, negative, or non-integer values safely fall back to the default.
-  2. Set `options: '-c TimeZone=UTC'` on `pool` (R2) and export `warmPool(): Promise<void>` from `server/src/database/pool.ts` (`const c = await pool.connect(); try { await c.query('SELECT 1'); } finally { c.release(); }`). Invoke `warmPool()` on startup in `server/src/index.ts` ONLY (never in `server/src/app.ts`, preserving `suite.test.ts:154` zero-side-effect import).
+  2. Set `options: '-c TimeZone=UTC'` on `pool` (R2) and export `warmPool(): Promise<void>` from `server/src/database/pool.ts` (`const c = await pool.connect(); try { await c.query('SELECT 1'); } finally { c.release(); }`). Invoke from `server/src/index.ts` ONLY (never in `server/src/app.ts`, preserving `suite.test.ts:154` zero-side-effect import) with graceful rejection handling so startup never crashes with `UnhandledPromiseRejection` under Node.js 24:
+     ```ts
+     void warmPool().catch((err) =>
+       console.warn(
+         JSON.stringify({
+           level: 'warn',
+           message: 'Initial pool warm-up failed',
+           errorMessage: err instanceof Error ? err.message : String(err),
+         }),
+       ),
+     );
+     ```
   3. Remove redundant `BEGIN`/`COMMIT` round-trips from read-only single-statement methods (`PostModel.index`, `PostModel.feed`, `PostModel.userPosts`, `ShareModel.getSharesByPostId`, `BookmarkModel.getUserBookmarks`) so connections release immediately.
   4. In `server/src/utilities/pgError.ts`, match `pg-pool` connection-timeout messages (`'timeout exceeded when trying to connect'` and `'Connection terminated due to connection timeout'`) while walking `.cause`, classifying them as `{ httpStatus: 503, userMessage: 'Service temporarily unavailable', pgCode: 'POOL_TIMEOUT', retryable: true }`.
   5. In `server/src/middlewares/error.ts`, set `res.setHeader('Retry-After', '5')` whenever `classified.httpStatus === 503` (covers `40P01`, `40001`, `57014`, `53300`, `08006`, and `POOL_TIMEOUT`).
@@ -137,7 +148,7 @@ All decisions below are grounded in live inspection of the repository (`server/`
 - **Decision**:
   - **Shared strict UTC ISO-8601 validator** (centralized in `server/src/utilities/cursorValidation.ts` or alongside cursor types in `server/src/types/cursor.ts`):
     - Constant `MAX_CURSOR_LENGTH = 512`.
-    - Regex `STRICT_UTC_ISO_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3,6})?Z$/` (accepts legacy 3-digit ms and new 6-digit µs UTC instants; rejects `"2024"`, missing `Z`, `+07:00` offsets, or >6 fractional digits).
+    - Regex `STRICT_UTC_ISO_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/` (accepts legacy 3-digit ms and new 6-digit µs UTC instants; rejects `"2024"`, 0-fraction `"2026-01-01T12:34:56Z"`, missing `Z`, `+07:00` offsets, or >6 fractional digits).
     - Calendar round-trip check: parse date parts `(Y, M, D, h, m, s)` via `Date.UTC(...)` and verify `getUTCFullYear/Month/Date/Hours/Minutes/Seconds` match exactly (rejects impossible dates like `2026-02-30T00:00:00.000Z`).
     - UUID regex: `/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i`.
     - Conversation key regex: `/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i` plus canonical order check `parts[0].toLowerCase() < parts[1].toLowerCase()`.
@@ -158,15 +169,15 @@ All decisions below are grounded in live inspection of the repository (`server/`
     - Row-value tuple filter: `(ts_col, id_col) < ($N::timestamptz, $M::uuid)` on `next`, `>` on `previous`.
     - Sort order: `DESC, DESC` on `next`; `ASC, ASC` on `previous` followed by `rows.reverse()` in model.
     - Page size cap: `posts.controller.ts:index` clamps `options.originalLimit = Math.min(options.originalLimit, 50); options.limit = options.originalLimit + 1` (matching `shares.controller.ts:92` and `bookmarks.controller.ts:73`). In models, cap `Math.min(Math.max(1, limit), 51)` for probe-based callers (`ShareModel`, `BookmarkModel`, `PostModel.index`) and `Math.min(Math.max(1, limit), 50)` for `LikeModel.getLikesByPostId`.
-    - **Subtle bug caught in `server/src/utilities/pagination.ts:createPaginationResult`**: When `direction === 'previous'` and a model has ALREADY reversed `rows` back into display order (`DESC`), the `+1` probe row sits at index `0`, NOT at index `originalLimit`. Currently `data.slice(0, options.originalLimit)` drops the cursor-adjacent row instead of the oldest/farthest probe row! Fix:
+    - **Subtle bug caught in `server/src/utilities/pagination.ts:createPaginationResult`**: When `direction === 'previous'` and a model has ALREADY reversed `rows` back into display order (`DESC`), the `+1` probe row sits at index `0`, NOT at index `originalLimit`. Three untouched callers (`users.controller.ts:getFriends` via `user.ts:283`, `follows.controller.ts:getFollowings` via `follow.ts:226`, `follows.controller.ts:getFollowers` via `follow.ts:284`) do NOT reverse `rows`, so slicing unconditionally would regress them (`FR-034`). Fix by adding an optional trailing parameter `probeAtStart = false`:
       ```ts
       const items = hasMore
-        ? options.direction === 'previous'
+        ? probeAtStart
           ? data.slice(data.length - options.originalLimit)
           : data.slice(0, options.originalLimit)
         : data;
       ```
-      Matches `PostModel`'s `buildFeedPage` fix from commit `0647411`.
+      Pass `options.direction === 'previous'` only from reversing callers (`shares.controller.ts`, `bookmarks.controller.ts`, `posts.controller.ts:index`, `users.controller.ts:getUsers`). Matches `PostModel`'s `buildFeedPage` fix from commit `0647411`.
 - **Rationale**: Eliminates both microsecond truncation and tie-skipping/duplication across every list touched by Spec 015, with zero `SELECT COUNT(*)` queries (Article VIII).
 - **Alternatives considered**:
   - *Changing `O2` lists from UUID cursors to base64 `(ts, id)` cursors*: Rejected because `FR-018` keeps existing UUID cursor wire shape and avoids breaking existing callers/tests (`shares.api.test.ts:276`).
@@ -195,15 +206,15 @@ All decisions below are grounded in live inspection of the repository (`server/`
        );
      ```
   3. If `active_count === 0`, throw `new AppError('Cannot remove or suspend the last active super_admin', 403)`.
-- **Call sites (all inside the caller's single transaction `connection`)**:
-  1. `POST /api/roles/:userId/revoke` (`roles.controller.ts:revokeRole`) — after confirming role exists (`404`) and assignment exists (`404`): if `revokedRole.name === 'super_admin'` and target is not already `'banned'`, call `assertNotLastActiveSuperAdmin(connection, userId)`.
+- **Call sites (all inside the model's single transaction `connection` so both HTTP and direct model callers are protected)**:
+  1. `RoleModel.revokeRole` (`server/src/models/role.ts`) — after confirming role exists (`404`) and assignment exists (`404`): if `revokedRole.name === 'super_admin'` and target is not already `'banned'`, call `assertNotLastActiveSuperAdmin(connection, userId)`. Delete the broken pre-`BEGIN` `checkNotLastSuperAdmin` helper and its call from `server/src/controllers/roles.controller.ts:290-301, 342-349`.
   2. `DELETE /api/users/delete/:user_id` (`UserModel.delete`) — after confirming user exists (`404`): if target holds `'super_admin'` and does not hold `'banned'`, call `assertNotLastActiveSuperAdmin(connection, user_id)` before `DELETE FROM users`.
-  3. `POST /api/roles/:userId/assign` (`roles.controller.ts:assignRole`) — in strict status precedence:
-     1. Confirm target user exists (`404`) and role exists (`404`).
+  3. `RoleModel.assignRole` (`server/src/models/role.ts`) — in strict status precedence:
+     1. Confirm target user exists (`404` `'User not found'`) and role exists (`404` `'Role not found'`).
      2. Check existing assignment (`SELECT 1 FROM user_roles WHERE user_id = $1 AND role_id = $2`) -> `409 User already has this role` (ensuring banning an already-banned `super_admin` returns `409`, not `403`).
      3. If `assignedRole.name === 'banned'` and target holds `'super_admin'`, call `assertNotLastActiveSuperAdmin(connection, userId)`.
-     4. Insert assignment and emit audit record.
-  - Note: Because `roles.controller.ts:revokeRole` previously ran `checkNotLastSuperAdmin` BEFORE `BEGIN` and checked `superAdminCount > 1` on a single user (always `false` due to `PRIMARY KEY (user_id, role_id)`), replacing it with `assertNotLastActiveSuperAdmin` both closes all 3 unguarded paths AND allows self-revocation when another active `super_admin` exists.
+     4. Insert assignment and return record (controller emits audit record).
+  - Note: Because `roles.controller.ts:revokeRole` previously ran `checkNotLastSuperAdmin` BEFORE `BEGIN` and checked `superAdminCount > 1` on a single user (always `false` due to `PRIMARY KEY (user_id, role_id)`), removing it and enforcing `assertNotLastActiveSuperAdmin` inside `RoleModel` both closes all 3 unguarded paths AND allows self-revocation when another active `super_admin` exists.
 - **Rationale**:
   - `SELECT ... FOR UPDATE` on `user_roles` cannot prevent phantom `INSERT`s of the `'banned'` role in `assignRole` under PostgreSQL's default `READ COMMITTED` isolation. `pg_advisory_xact_lock` serializes all 4 operations (self-revoke, other-revoke, delete, assign-banned) deterministically with zero phantom races, zero deadlocks, and automatic release on `COMMIT`/`ROLLBACK`.
 - **Alternatives considered**:
@@ -236,7 +247,7 @@ All decisions below are grounded in live inspection of the repository (`server/`
 
 ## R10 — `O3` Auth Middleware Envelope & Client Verification (`FR-023`)
 
-- **Decision**: Add `success: false` to all 8 error responses in `server/src/middlewares/auth.ts` (`:21, :31, :45, :70, :79, :93, :100, :113`), keeping `message` and `error` byte-identical. Also add a guard rejecting tokens missing `decodedUser.id` (`403`, `{ success: false, message: 'Authentication Failed', error: 'Invalid or Expired Access token' }`) so `req.user.id` is guaranteed on every protected route (supporting `N7` dead-guard removal).
+- **Decision**: Add `success: false` to all 8 error responses in `server/src/middlewares/auth.ts` (`:21, :32, :46, :72, :80, :94, :101, :113`), all 6 error responses in `server/src/middlewares/auth/requirePermission.ts` (`:16, :25, :30, :44, :49, :56`), and `handleInvalidToken` (`:99`, `success: false`) / `sendAuthStatusResponse` (`:119` `success: false`, `:132` `success: true`) in `server/src/utilities/auth-helpers.ts`, keeping `message`, `error`, `authenticated`, and all existing fields byte-identical. Also add a guard in `middlewares/auth.ts` rejecting tokens missing `decodedUser.id` (`403`, `{ success: false, message: 'Authentication Failed', error: 'Invalid or Expired Access token' }`) so `req.user.id` is guaranteed on every protected route (supporting `N7` dead-guard removal).
 - **Verified `client/src/` impact (`2026-12-25`)**:
   - `client/src/api/ApiError.ts:18-45`: reads `data.message`, `data.error` (exact match `'CSRF token mismatch!'`), and `data.errors`; never reads `data.success`.
   - `client/src/services/authService.ts:20-24`: reads `error.response.data.error === 'CSRF token mismatch!'`; never reads `success`.
@@ -263,6 +274,8 @@ All decisions below are grounded in live inspection of the repository (`server/`
      - Use `PUBLIC_USER_COLUMNS` in `UserModel.index`, `indexWithPagination`, and `getUserByUsername`.
      - Use `SELF_USER_COLUMNS` in `UserModel.getUserById`, `update` (`RETURNING ${SELF_USER_COLUMNS}`), and `updateOnlineStatus` (`RETURNING ${SELF_USER_COLUMNS}`).
      - Add `TSafeUser = Omit<TUser, 'password'>` and `TPublicUser = Omit<TUser, 'password' | 'email'>` in `server/src/types/users.ts`.
+     - Update `server/src/utilities/build-update-query.ts:49` to replace `RETURNING *` with the explicit `SELF_USER_COLUMNS` projection (shared with `server/src/models/user.ts`) and accept `TUpdateUserInput` (keeping `current_password` excluded from `ALLOWED_UPDATE_FIELDS`).
+     - Update `sendResponse.success<...>` generics in `server/src/controllers/users.controller.ts:26, 41, 55, 85` from `TUser` / `IPaginatedResult<TUser>` to `TPublicUser` / `IPaginatedResult<TPublicUser>` / `TSafeUser` so `pnpm run typecheck` passes cleanly.
      - Keep `checkUserNameExists` working (checks row presence; never exposes user row).
      - Keep `AuthModel.login` / `AuthModel.register` returning explicit non-hash fields (and strip `password` inside `register` / `login` DTOs as already done in `auth.controller.ts:65-74, 130-137`).
      - Note: Audit/API tests will run a recursive `assertNoPasswordHash(body)` helper across all exercised responses (including nested objects in posts, comments, shares, DMs).
@@ -274,7 +287,7 @@ All decisions below are grounded in live inspection of the repository (`server/`
        3. If `changingPassword || changingEmail`:
           - If `typeof user.current_password !== 'string' || user.current_password.length === 0`, throw `new AppError('Current password is required to change email or password', 400)`.
           - If `!passwords.checkPassword(user.current_password, existing.password)`, throw `new AppError('Current password is incorrect', 401)`.
-       4. Run `buildUpdateQuery(user_id, user)` with `RETURNING ${SELF_USER_COLUMNS}`.
+       4. Run `buildUpdateQuery(user_id, user)` (which emits `RETURNING ${SELF_USER_COLUMNS}`).
      - Validate `body('current_password').optional().isString()` in `validateUpdateUser` ONLY when present? Better: handle empty-string / non-string deterministically inside `UserModel.update` (or validate only when credential change is triggered) so a non-credential update that ignores `current_password` succeeds unconditionally, while empty string / non-string `current_password` on a credential change reliably returns `400`.
      - Note: `server/src/controllers/users.controller.ts:update` passes `req.body` into `user_model.update(user_id, userData)`. Type parameter becomes `TUpdateUserInput`.
 - **Rationale**: Checking inside `UserModel.update` under `FOR UPDATE` prevents TOCTOU races between password verification and update, guarantees `email` unchanged comparison uses the authoritative locked DB row, and covers both model and HTTP layers uniformly.
@@ -285,11 +298,11 @@ All decisions below are grounded in live inspection of the repository (`server/`
 
 - **Upload Storage Root (`FR-025`)**:
   - `server/src/configs/config.ts`: add `upload_storage_dir: process.env.UPLOAD_STORAGE_DIR || 'public/images'`.
-  - Shared helper `resolveUploadStorageRoot()` in `server/src/utilities/uploadValidation.ts`: resolves `config.upload_storage_dir` relative to `server/` root (using `path.resolve(SERVER_ROOT, config.upload_storage_dir)` when relative, or `path.resolve(dir)` when absolute). Wait — read `process.env.UPLOAD_STORAGE_DIR` safely via `config.upload_storage_dir` (and in `globalSetup.ts`, set `process.env.UPLOAD_STORAGE_DIR = uploadDir` before worker processes import `config.ts`).
+  - Shared helper `resolveUploadStorageRoot()` in `server/src/utilities/uploadValidation.ts`: reads `process.env.UPLOAD_STORAGE_DIR || config.upload_storage_dir` dynamically (not just the import-time `config` snapshot, so `vi.stubEnv` in `upload.api.test.ts` can override it cleanly) and resolves relative paths against `server/` root (`path.resolve(SERVER_ROOT, dir)`) or absolute paths via `path.resolve(dir)`.
   - Containment check before write: `const resolved = path.resolve(uploadPath, fileName); if (!resolved.startsWith(uploadPath + path.sep)) return sendResponse.error(res, 'Invalid upload path', 400);`.
   - Recursive `fs.mkdirSync(uploadPath, { recursive: true })` on write; catch filesystem write errors cleanly and respond `500` `'Internal server error during file processing'` without exposing server paths.
   - `server/src/app.ts`: mount `express.static(resolveUploadStorageRoot(), { setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff') })` on `/api/images` (`FR-026`).
-  - `server/tests/helpers/globalSetup.ts`: allocate a second temp directory (`post-it-upload-test-`), assign `process.env.UPLOAD_STORAGE_DIR`, provide `'uploadDir'` on Vitest project context, and remove it in teardown.
+  - Vitest isolation (matching `DM_STORAGE_DIR`): allocate a second temp directory (`post-it-upload-test-`) in `server/tests/helpers/globalSetup.ts`, assign `process.env.UPLOAD_STORAGE_DIR`, provide `'uploadDir'`, and remove it in teardown; declare `uploadDir: string` on `ProvidedContext` in `server/tests/helpers/types.ts:150-154`; call `inject('uploadDir')` and assign `process.env.UPLOAD_STORAGE_DIR = uploadDir` in `server/tests/helpers/setup.ts:14-24` after `loadTestEnvironment()`.
 - **`originalname` Rejection & UUIDv4 + `.gif` Naming (`FR-024`, `FR-026`)**:
   - Add `validateOriginalFilename(originalname: string): boolean` to `server/src/utilities/uploadValidation.ts`: rejects non-strings, empty names, `/`, `\`, `..`, `\0`, and case-insensitive `/%2e%2e|%2f|%5c/i`. Returns `400` in `upload.routes.ts` before any write.
   - Add `'gif'` to `TValidatedImageExt` and `'image/gif': 'gif'` to `MIME_TO_EXT` in `server/src/utilities/uploadValidation.ts`. Update `detectValidatedImageMime` default `allowedMimes` to remain `config.dm_allowed_image_mimes` (3 types: JPEG, PNG, WebP), so DM uploads still reject GIFs while `POST /api/upload` calls `detectValidatedImageMime(req.file.buffer, config.upload_allowed_mimes)` (4 types including GIF) and receives `{ mime, ext }`.
@@ -324,3 +337,5 @@ The following existing assertions pin old (pre-015) behavior and will be intenti
 | `server/tests/unit/uploadValidation.test.ts` | 110 | Expects `detectValidatedImageMime(TINY_GIF, ['image/gif'])` to return `null` | Expects `{ mime: 'image/gif', ext: 'gif' }` (DM default call still rejects GIF!) | D |
 | `server/tests/unit/uploadAuth.test.ts` | 32 | Expects `{ message, error }` without `success` | Expects `{ success: false, message, error }` | D |
 | `server/tests/unit/authFingerprint.test.ts` | 41, 61 | Expects `{ message, error }` without `success` | Expects `{ success: false, message, error }` | D |
+| `server/tests/api/posts.feed.api.test.ts` | 128–137, 190–199 | Expects HTTP `200` for empty-ID activity cursor (`2026-01-01T00:05:00.000Z\|`) | Expects HTTP `400` (`FR-017` rejects missing/non-UUID `id`) | C |
+| `server/tests/model/user.test.ts` | 138–150 | Calls `model.update(..., { password: TEST_PASSWORD, first_name: 'Renamed', ... })` without `current_password` | Omits `password` for non-credential rename or passes `current_password: TEST_PASSWORD`; adds `FR-036`/`FR-037` assertions | D |

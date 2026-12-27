@@ -25,6 +25,25 @@
 
 Additionally, a valid JWT payload lacking `decodedUser.id` is rejected with `403` `{ success: false, message: 'Authentication Failed', error: 'Invalid or Expired Access token' }`, guaranteeing `req.user.id` for all downstream handlers (`FR-031`).
 
+### All 6 `server/src/middlewares/auth/requirePermission.ts` Responses (adding `success: false`)
+
+| Line | HTTP | `success` (new) | `message` (byte-identical) | `error` (byte-identical) |
+|---|---|---|---|---|
+| `:16` | `401` | `false` | `'Authentication Required'` | `'Missing user context'` |
+| `:25` | `403` | `false` | `'Forbidden'` | `'Insufficient permissions'` |
+| `:30` | `403` | `false` | `'Forbidden'` | `'Insufficient permissions'` |
+| `:44` | `403` | `false` | `'Forbidden'` | `'Insufficient permissions'` |
+| `:49` | `403` | `false` | `'Forbidden'` | `'Insufficient permissions'` |
+| `:56` | `500` | `false` | `'Internal Server Error'` | `'Permission check failed'` |
+
+### `server/src/utilities/auth-helpers.ts` Responses (adding `success: false` / `success: true`)
+
+| Function & Line | HTTP | `success` (new) | Existing Fields (byte-identical) |
+|---|---|---|---|
+| `handleInvalidToken` (`:99`) | `401` / `403` | `false` | `message: \`Authentication failed: ${reason}!\``, `authenticated: false` |
+| `sendAuthStatusResponse` (`:119`) | `401` | `false` | `message: \`Authentication failed: ${userData.error}\``, `authenticated: false` |
+| `sendAuthStatusResponse` (`:132`) | `200` | `true` | `message`, `authenticated: true`, `user`, optional `csrf`, `fingerprint`, `expiresAt` |
+
 **Client compatibility verified (`2026-12-25`)**: `client/src/api/ApiError.ts` and `client/src/services/authService.ts` match `error === 'CSRF token mismatch!'` and read `message`/`errors` only; `useSecureApi.ts` reads `success` only on `2xx` responses. Zero client changes required.
 
 ---
@@ -57,7 +76,7 @@ No SQL text, table name, column name, constraint name, or filesystem path appear
 | `PUT /api/comments/update/:comment_id` (`CommentModel.update`) | Non-owner | `500` | `403` | `'You are not authorized to modify this comment'` |
 | `DELETE /api/comments/delete/:comment_id` (`CommentModel.delete`) | Missing comment | `500` | `404` | `'Comment not found'` |
 | `DELETE /api/comments/delete/:comment_id` (`CommentModel.delete`) | Non-owner | `500` | `403` | `'You are not authorized to modify this comment'` |
-| `GET/PUT/DELETE /api/roles/:id` (`RoleModel.getById`/`update`/`delete`) | Missing role | `500` | `404` | `'Role not found'` |
+| `PUT/DELETE /api/roles/:id` (`RoleModel.getById`/`update`/`delete`, `getById` model layer) | Missing role | `500` | `404` | `'Role not found'` |
 | `DELETE /api/roles/:id` (`RoleModel.delete`) | Built-in system role | `500`/`403` | `403` | `'Cannot delete system-defined role'` |
 | `POST /api/roles` (`RoleModel.create`) | Duplicate role name | `409` (str match) | `409` (`23505`) | `'A role with this name already exists'` |
 | `POST /api/roles/:userId/assign` (`RoleModel.assignRole`) | Missing user or role | `400`/`500` | `404` | `'User not found'` / `'Role not found'` |

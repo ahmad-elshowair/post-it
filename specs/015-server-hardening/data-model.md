@@ -180,7 +180,7 @@ CREATE OR REPLACE FUNCTION maintain_like_count_on_insert()
 RETURNS TRIGGER AS $$
 BEGIN
   UPDATE posts
-  SET number_of_likes = number_of_likes + 1
+  SET number_of_likes = COALESCE(number_of_likes, 0) + 1
   WHERE post_id = NEW.post_id;
   RETURN NEW;
 END;
@@ -196,7 +196,7 @@ RETURNS TRIGGER AS $$
 BEGIN
   -- Safe under ON DELETE CASCADE on posts: affects 0 rows when parent post is already gone.
   UPDATE posts
-  SET number_of_likes = GREATEST(0, number_of_likes - 1)
+  SET number_of_likes = GREATEST(0, COALESCE(number_of_likes, 0) - 1)
   WHERE post_id = OLD.post_id;
   RETURN OLD;
 END;
@@ -212,7 +212,7 @@ CREATE OR REPLACE FUNCTION maintain_bookmark_count_on_insert()
 RETURNS TRIGGER AS $$
 BEGIN
   UPDATE posts
-  SET number_of_bookmarks = number_of_bookmarks + 1
+  SET number_of_bookmarks = COALESCE(number_of_bookmarks, 0) + 1
   WHERE post_id = NEW.post_id;
   RETURN NEW;
 END;
@@ -227,7 +227,7 @@ CREATE OR REPLACE FUNCTION maintain_bookmark_count_on_delete()
 RETURNS TRIGGER AS $$
 BEGIN
   UPDATE posts
-  SET number_of_bookmarks = GREATEST(0, number_of_bookmarks - 1)
+  SET number_of_bookmarks = GREATEST(0, COALESCE(number_of_bookmarks, 0) - 1)
   WHERE post_id = OLD.post_id;
   RETURN OLD;
 END;
@@ -243,7 +243,7 @@ CREATE OR REPLACE FUNCTION maintain_comment_count_on_insert()
 RETURNS TRIGGER AS $$
 BEGIN
   UPDATE posts
-  SET number_of_comments = number_of_comments + 1
+  SET number_of_comments = COALESCE(number_of_comments, 0) + 1
   WHERE post_id = NEW.post_id;
   RETURN NEW;
 END;
@@ -259,7 +259,7 @@ RETURNS TRIGGER AS $$
 BEGIN
   -- Fires once per deleted comment and once per cascaded reply.
   UPDATE posts
-  SET number_of_comments = GREATEST(0, number_of_comments - 1)
+  SET number_of_comments = GREATEST(0, COALESCE(number_of_comments, 0) - 1)
   WHERE post_id = OLD.post_id;
   RETURN OLD;
 END;
@@ -277,17 +277,17 @@ BEGIN
   -- Lock users rows in ascending user_id order to prevent mutual-follow deadlocks.
   IF NEW.user_id_following < NEW.user_id_followed THEN
     UPDATE users
-    SET number_of_followings = number_of_followings + 1
+    SET number_of_followings = COALESCE(number_of_followings, 0) + 1
     WHERE user_id = NEW.user_id_following;
     UPDATE users
-    SET number_of_followers = number_of_followers + 1
+    SET number_of_followers = COALESCE(number_of_followers, 0) + 1
     WHERE user_id = NEW.user_id_followed;
   ELSE
     UPDATE users
-    SET number_of_followers = number_of_followers + 1
+    SET number_of_followers = COALESCE(number_of_followers, 0) + 1
     WHERE user_id = NEW.user_id_followed;
     UPDATE users
-    SET number_of_followings = number_of_followings + 1
+    SET number_of_followings = COALESCE(number_of_followings, 0) + 1
     WHERE user_id = NEW.user_id_following;
   END IF;
   RETURN NEW;
@@ -304,17 +304,17 @@ RETURNS TRIGGER AS $$
 BEGIN
   IF OLD.user_id_following < OLD.user_id_followed THEN
     UPDATE users
-    SET number_of_followings = GREATEST(0, number_of_followings - 1)
+    SET number_of_followings = GREATEST(0, COALESCE(number_of_followings, 0) - 1)
     WHERE user_id = OLD.user_id_following;
     UPDATE users
-    SET number_of_followers = GREATEST(0, number_of_followers - 1)
+    SET number_of_followers = GREATEST(0, COALESCE(number_of_followers, 0) - 1)
     WHERE user_id = OLD.user_id_followed;
   ELSE
     UPDATE users
-    SET number_of_followers = GREATEST(0, number_of_followers - 1)
+    SET number_of_followers = GREATEST(0, COALESCE(number_of_followers, 0) - 1)
     WHERE user_id = OLD.user_id_followed;
     UPDATE users
-    SET number_of_followings = GREATEST(0, number_of_followings - 1)
+    SET number_of_followings = GREATEST(0, COALESCE(number_of_followings, 0) - 1)
     WHERE user_id = OLD.user_id_following;
   END IF;
   RETURN OLD;
@@ -331,7 +331,7 @@ CREATE OR REPLACE FUNCTION maintain_tag_post_count_on_insert()
 RETURNS TRIGGER AS $$
 BEGIN
   UPDATE tags
-  SET post_count = post_count + 1
+  SET post_count = COALESCE(post_count, 0) + 1
   WHERE tag_id = NEW.tag_id;
   RETURN NEW;
 END;
@@ -346,7 +346,7 @@ CREATE OR REPLACE FUNCTION maintain_tag_post_count_on_delete()
 RETURNS TRIGGER AS $$
 BEGIN
   UPDATE tags
-  SET post_count = GREATEST(0, post_count - 1)
+  SET post_count = GREATEST(0, COALESCE(post_count, 0) - 1)
   WHERE tag_id = OLD.tag_id;
   RETURN OLD;
 END;
@@ -382,6 +382,15 @@ UPDATE tags t
 SET post_count = (SELECT COUNT(*)::int FROM post_tags pt WHERE pt.tag_id = t.tag_id)
 WHERE t.post_count IS DISTINCT FROM (SELECT COUNT(*)::int FROM post_tags pt WHERE pt.tag_id = t.tag_id);
 
+-- ───── ENFORCE NOT NULL ON FORMERLY NULLABLE COUNTERS ──────────────────────────────
+ALTER TABLE posts
+  ALTER COLUMN number_of_likes SET NOT NULL,
+  ALTER COLUMN number_of_comments SET NOT NULL;
+
+ALTER TABLE users
+  ALTER COLUMN number_of_followers SET NOT NULL,
+  ALTER COLUMN number_of_followings SET NOT NULL;
+
 -- ───── NON-NEGATIVE CHECK CONSTRAINTS ──────────────────────────────
 DO $$
 BEGIN
@@ -414,11 +423,19 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 
--- ───── DROP CHECK CONSTRAINTS ──────────────────────────────
+-- ───── DROP CHECK CONSTRAINTS & RESTORE NULLABILITY ──────────────────────────────
 ALTER TABLE posts DROP CONSTRAINT IF EXISTS chk_posts_number_of_likes;
 ALTER TABLE posts DROP CONSTRAINT IF EXISTS chk_posts_number_of_comments;
 ALTER TABLE users DROP CONSTRAINT IF EXISTS chk_users_number_of_followers;
 ALTER TABLE users DROP CONSTRAINT IF EXISTS chk_users_number_of_followings;
+
+ALTER TABLE posts
+  ALTER COLUMN number_of_likes DROP NOT NULL,
+  ALTER COLUMN number_of_comments DROP NOT NULL;
+
+ALTER TABLE users
+  ALTER COLUMN number_of_followers DROP NOT NULL,
+  ALTER COLUMN number_of_followings DROP NOT NULL;
 
 -- ───── DROP TRIGGERS & FUNCTIONS ──────────────────────────────
 DROP TRIGGER IF EXISTS trg_maintain_tag_post_count_on_delete ON post_tags;

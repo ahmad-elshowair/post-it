@@ -36,7 +36,7 @@
 
 - [x] CHK021 Are all 7 nested-checkout methods across 4 models explicitly enumerated (`UserModel.update`, `UserModel.delete`, `UserModel.updateOnlineStatus`, `PostModel.update`, `PostModel.delete`, `AuthModel.login` offline path, `RefreshTokenModel.rotateToken`) and aligned with Constitution Article IV? [Completeness, Spec FR-012, Constitution Article IV]
 - [x] CHK022 Does `FR-012` make the automated check for preventing future nested checkouts objectively defined (automated single-connection pool test with `max: 1`)? [Clarity, Measurability, Spec FR-012, SC-004]
-- [x] CHK023 Are the atomicity and failure-injection requirements for `RefreshTokenModel.rotateToken` explicit that revoking the consumed token and inserting its successor occur on one transaction connection, with zero change to reuse-detection revocation of all user sessions? [Completeness, Spec FR-013, SC-005, Constitution Article II]
+- [x] CHK023 Are the atomicity and failure-injection requirements for `RefreshTokenModel.rotateToken` explicit that revoking the consumed token and inserting its successor occur on one transaction connection, and does reuse detection enforce Article II (revoking all user sessions when a revoked token is presented to `POST /api/auth/refresh-token` or `GET /api/auth/is-authenticated`)? [Completeness, Spec FR-013, SC-005, Constitution Article II]
 - [x] CHK024 Is `checkNotLastSuperAdmin` (`FR-020`) explicitly bound to the single-connection transaction rule of `FR-012` across `revokeRole`, `UserModel.delete`, and `POST /api/roles/:userId/assign`? [Consistency, Spec FR-012, FR-020]
 
 ## Pool Resilience & Migration Guards (`T080`, `N6`)

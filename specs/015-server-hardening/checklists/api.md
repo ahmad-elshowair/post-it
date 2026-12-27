@@ -27,7 +27,7 @@
 - [x] CHK011 Are all 4 older paginated lists explicitly covered (`GET /api/shares/post/:post_id`, `GET /api/bookmarks`, `GET /api/posts/all`, and `LikeModel.getLikesByPostId`) with composite `(timestamp, id)` ordering and filtering? [Completeness, Spec FR-018, Constitution Article VIII]
 - [x] CHK012 Are the exact tie-breaker column names and sort directions unambiguously specified for each of the 4 lists (`share_id`, `bookmark_id`, `user_id` from composite PK `(post_id, user_id)`, and `post_id`; `DESC` on `next`, `ASC` on `previous`)? [Clarity, Spec FR-018]
 - [x] CHK013 Is it clearly stated that `LikeModel.getLikesByPostId` has no HTTP route today, so its `400`/invalid-cursor and tie-breaker requirements are verified at the model layer while the other three are verified at the HTTP layer? [Clarity, Spec FR-018]
-- [x] CHK014 Is the page-size cap (`50`) consistently required across all 4 lists, including `GET /api/posts/all`, with silent clamping (`Math.min(limit, 50)`) matching `shares.controller.ts:92`? [Clarity, Spec FR-018, Acceptance Scenario 9]
+- [x] CHK014 Is the page-size cap (`50`) consistently required across all 4 lists, including `GET /api/posts/all`: HTTP routes mounting `paginationValidator` reject `limit > 50` with `400`, while `posts.controller.ts:index` and all four `O2` model methods enforce defense-in-depth silent clamping (`Math.min(limit, 50)`)? [Clarity, Spec FR-018, Acceptance Scenario 9]
 - [x] CHK015 Is the handling of unknown or malformed cursors consistently specified as `400` across all 4 lists (replacing silent fallback to page one or empty pages)? [Consistency, Spec FR-018, SC-008]
 - [x] CHK016 Are Article VIII constraints preserved on all paginated lists touched by Spec 015 (zero `SELECT COUNT(*)` queries alongside cursor pagination)? [Consistency, Constitution Article VIII, Spec Assumptions]
 
@@ -40,12 +40,12 @@
 ## Unified Error Envelope (`O3`)
 
 - [x] CHK020 Does `FR-023` unambiguously document the Step 1 reading of Constitution Article V: every success response carries `success: true`, every error carries `success: false` and `message`, and producer-specific detail fields (`error`, `status`, `errors`) remain unchanged? [Clarity, Spec FR-023, Clarifications, Constitution Article V]
-- [x] CHK021 Are all 8 error responses in `server/src/middlewares/auth.ts` explicitly required to add `success: false` while keeping `message` and `error` byte-identical to preserve client retry logic (`client/src/api/ApiError.ts`, `client/src/services/authService.ts`)? [Completeness, Spec FR-023, SC-013]
+- [x] CHK021 Are all 8 error responses in `server/src/middlewares/auth.ts`, all 6 error responses in `server/src/middlewares/auth/requirePermission.ts`, and `handleInvalidToken` / `sendAuthStatusResponse` in `server/src/utilities/auth-helpers.ts` explicitly required to add `success: false` (and `success: true` on `200`) while keeping existing fields byte-identical to preserve client retry logic (`client/src/api/ApiError.ts`, `client/src/services/authService.ts`)? [Completeness, Spec FR-023, SC-013]
 - [x] CHK022 Is client backwards compatibility backed by documented evidence (no client error path reads `success` from a failed response)? [Assumption, Spec Assumptions]
 
 ## Spec 011 Shares Contract Reconciliation (`O4`)
 
-- [x] CHK023 Does `FR-030` enumerate every documented drift between `specs/011-shares-reposts/contracts/shares-api.md` and the implementation (`isShared`, `hasMore`/`nextCursor`/`previousCursor`, `validateShareCreation` on `POST` only at `:13`, `share_id` in `:74`)? [Completeness, Spec FR-030, SC-015]
+- [x] CHK023 Does `FR-030` enumerate every documented drift between `specs/011-shares-reposts/contracts/shares-api.md` and the implementation (`isShared` at `:83`/`:91`, `is_shared` at `:109` for `PostModel.feed`/`userPosts`, `hasMore`/`nextCursor`/`previousCursor`, `validateShareCreation` on `POST` only at `:13`, `validateShare` on `GET /api/shares/post/:post_id` at `:62`, `share_id` in `:74`)? [Completeness, Spec FR-030, SC-015]
 - [x] CHK024 Verified `422` self-share row already exists at `specs/011-shares-reposts/contracts/shares-api.md:29` and matches `server/src/controllers/shares.controller.ts:42` (no drift). [Verified, Spec FR-030]
 - [x] CHK025 Is the conflict-resolution direction unambiguous: where the contract and implementation disagree on ordering or cursor behavior, the *implementation* changes to match the contract (`FR-018`), whereas field-name drift updates the *contract* (`FR-030`)? [Consistency, Spec FR-018, FR-030]
 - [x] CHK026 Are non-breaking guarantees explicit for all endpoints not named by Spec 015 (same routes, statuses, bodies, and stored data)? [Completeness, Spec FR-034]
@@ -54,7 +54,7 @@
 
 - `FR-016` / `FR-017`: Defined strict UTC ISO-8601 format (`YYYY-MM-DDTHH:mm:ss(.sss|.ssssss)Z`) and corrupt-envelope edge cases (`CHK003`, `CHK005`).
 - `FR-018`: Enumerated exact tie-breakers (`share_id`, `bookmark_id`, `user_id` — corrected from `like ID` — and `post_id`) and silent clamp to `50` (`CHK012`, `CHK014`).
-- `FR-030` & `specs/011-shares-reposts/contracts/shares-api.md`: Corrected `FR-030` to scope `validateShareCreation` to `POST` (`:13`) only, updated `contracts/shares-api.md` (`validateShareCreation`, `share_id`, camelCase pagination & `isShared`), and confirmed `422` self-share already matches (`CHK023`, `CHK024`).
+- `FR-030` & `specs/011-shares-reposts/contracts/shares-api.md`: Corrected `FR-030` to scope `validateShareCreation` to `POST` (`:13`) only, added `validateShare` at `:62`, kept `is_shared` at `:109` (Step 7b), updated `contracts/shares-api.md` (`validateShareCreation`, `validateShare`, `share_id`, camelCase pagination & `isShared` at `:83`/`:91`), and confirmed `422` self-share already matches (`CHK023`, `CHK024`).
 
 ## Notes
 

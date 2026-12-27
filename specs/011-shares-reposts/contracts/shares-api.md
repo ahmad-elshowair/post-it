@@ -59,7 +59,7 @@ Removes the authenticated user's share of a post. Idempotent.
 
 Paginated list of users who shared a post, most-recent-first.
 
-**Auth**: required · **Middleware**: `authorize_user`, `paginationValidator`, `validationMiddleware`
+**Auth**: required · **Middleware**: `authorize_user`, `validateShare`, `paginationValidator`, `validationMiddleware`
 
 **Path**: `:post_id` (UUID)
 
@@ -106,7 +106,7 @@ Not a new endpoint — the existing feed/timeline responses gain share items int
 | `shared_by_user_name` | `null` | sharer's `user_name` |
 | `share_commentary` | `null` | `shares.commentary` |
 | `number_of_shares` | post's count | original post's count |
-| `is_liked` / `is_bookmarked` / `isShared` | viewer state (EXISTS) | viewer state (EXISTS) |
+| `is_liked` / `is_bookmarked` / `is_shared` | viewer state (EXISTS) | viewer state (EXISTS) |
 | embedded original post fields | n/a (it IS the post) | `post_id`, `description`, `image`, author… |
 
 - Pagination: composite cursor `base64("${activity_at}|${activity_id}")`, ordered `activity_at DESC, activity_id DESC`.
