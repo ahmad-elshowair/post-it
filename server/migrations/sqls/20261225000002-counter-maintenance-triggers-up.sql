@@ -23,7 +23,6 @@ EXECUTE FUNCTION maintain_like_count_on_insert();
 CREATE OR REPLACE FUNCTION maintain_like_count_on_delete()
 RETURNS TRIGGER AS $$
 BEGIN
-  -- Safe under ON DELETE CASCADE on posts: affects 0 rows when parent post is already gone.
   UPDATE posts
   SET number_of_likes = GREATEST(0, COALESCE(number_of_likes, 0) - 1)
   WHERE post_id = OLD.post_id;
@@ -55,7 +54,6 @@ EXECUTE FUNCTION maintain_bookmark_count_on_insert();
 CREATE OR REPLACE FUNCTION maintain_bookmark_count_on_delete()
 RETURNS TRIGGER AS $$
 BEGIN
-  -- Safe under ON DELETE CASCADE on posts: affects 0 rows when parent post is already gone.
   UPDATE posts
   SET number_of_bookmarks = GREATEST(0, COALESCE(number_of_bookmarks, 0) - 1)
   WHERE post_id = OLD.post_id;
@@ -68,7 +66,7 @@ AFTER DELETE ON bookmarks
 FOR EACH ROW
 EXECUTE FUNCTION maintain_bookmark_count_on_delete();
 
--- ───── COMMENTS COUNTER TRIGGERS (INCLUDES REPLIES VIA CASCADE) ──────────────────────────────
+-- ───── COMMENTS COUNTER TRIGGERS (INCLUDES REPLIES VIA CASCADE) ──────────────────────────
 CREATE OR REPLACE FUNCTION maintain_comment_count_on_insert()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -87,7 +85,6 @@ EXECUTE FUNCTION maintain_comment_count_on_insert();
 CREATE OR REPLACE FUNCTION maintain_comment_count_on_delete()
 RETURNS TRIGGER AS $$
 BEGIN
-  -- Fires once per deleted comment and once per cascaded reply.
   UPDATE posts
   SET number_of_comments = GREATEST(0, COALESCE(number_of_comments, 0) - 1)
   WHERE post_id = OLD.post_id;
@@ -104,7 +101,6 @@ EXECUTE FUNCTION maintain_comment_count_on_delete();
 CREATE OR REPLACE FUNCTION maintain_follow_counts_on_insert()
 RETURNS TRIGGER AS $$
 BEGIN
-  -- Lock users rows in ascending user_id order to prevent mutual-follow deadlocks.
   IF NEW.user_id_following < NEW.user_id_followed THEN
     UPDATE users
     SET number_of_followings = COALESCE(number_of_followings, 0) + 1
@@ -132,8 +128,6 @@ EXECUTE FUNCTION maintain_follow_counts_on_insert();
 CREATE OR REPLACE FUNCTION maintain_follow_counts_on_delete()
 RETURNS TRIGGER AS $$
 BEGIN
-  -- The same ascending order as the insert trigger: two users unfollowing each other at once lock the
-  -- same row first, so they wait for each other instead of deadlocking.
   IF OLD.user_id_following < OLD.user_id_followed THEN
     UPDATE users
     SET number_of_followings = GREATEST(0, COALESCE(number_of_followings, 0) - 1)
