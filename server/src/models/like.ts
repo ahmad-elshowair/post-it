@@ -11,7 +11,7 @@ class LikeModel {
   }
 
   /**
-   * Toggles like status in a transaction and updates `posts.number_of_likes` + `updated_at`.
+   * Toggles like status in a transaction; `posts.number_of_likes` is kept by the triggers on `likes`.
    * @throws if the post does not exist or required fields are missing
    */
   async like(like: Like): Promise<{ message: string; action: 'liked' | 'unliked' }> {
@@ -46,38 +46,24 @@ class LikeModel {
       const isAlreadyLiked = likeStatus.rowCount !== null && likeStatus.rowCount > 0;
       let message: string;
       let action: 'liked' | 'unliked';
-      let counterDelta: number;
 
       if (isAlreadyLiked) {
         const unlikeSql = `
           DELETE FROM likes
           WHERE post_id = $1 AND user_id = $2
         `;
-        const deleteResult = await connection.query(unlikeSql, [like.post_id, like.user_id]);
+        await connection.query(unlikeSql, [like.post_id, like.user_id]);
         message = 'Like removed successfully';
         action = 'unliked';
-        counterDelta = deleteResult.rowCount === 1 ? -1 : 0;
       } else {
         const likeSql = `
           INSERT INTO likes (user_id, post_id)
           VALUES ($1, $2)
           ON CONFLICT (user_id, post_id) DO NOTHING
         `;
-        const insertResult = await connection.query(likeSql, [like.user_id, like.post_id]);
+        await connection.query(likeSql, [like.user_id, like.post_id]);
         message = 'Post liked successfully';
         action = 'liked';
-        counterDelta = insertResult.rowCount === 1 ? 1 : 0;
-      }
-
-      if (counterDelta !== 0) {
-        const updateLikeCountSql = `
-          UPDATE posts
-          SET
-            number_of_likes = number_of_likes + $2,
-            updated_at = NOW()
-          WHERE post_id = $1
-        `;
-        await connection.query(updateLikeCountSql, [like.post_id, counterDelta]);
       }
 
       await connection.query('COMMIT');

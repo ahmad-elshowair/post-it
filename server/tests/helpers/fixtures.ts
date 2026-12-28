@@ -270,8 +270,8 @@ export function makeLike(overrides?: Partial<TLikeRow>): TLikeRow {
 }
 
 /**
- * No trigger keeps `posts.number_of_likes`, so a row created here leaves it as it is. A test that asserts
- * the counter creates the like through `like_model`.
+ * The two counter triggers on `likes` fire for this row as for any other, so `posts.number_of_likes` is
+ * kept without `LikeModel`.
  */
 export async function createLike(overrides?: Partial<TLikeRow>): Promise<TLikeRow> {
   return insertOne('likes', makeLike(overrides));
@@ -288,8 +288,8 @@ export function makeBookmark(overrides?: Partial<TBookmarkRow>): TBookmarkRow {
 }
 
 /**
- * No trigger keeps `posts.number_of_bookmarks`, so a row created here leaves it as it is. A test that
- * asserts the counter creates the bookmark through `bookmark_model`.
+ * The two counter triggers on `bookmarks` fire for this row as for any other, so `posts.number_of_bookmarks`
+ * is kept without `BookmarkModel`.
  */
 export async function createBookmark(overrides?: Partial<TBookmarkRow>): Promise<TBookmarkRow> {
   return insertOne('bookmarks', makeBookmark(overrides));

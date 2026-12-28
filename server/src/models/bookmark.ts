@@ -11,7 +11,8 @@ class BookmarkModel {
   }
 
   /**
-   * Creates or removes a bookmark in a transaction and updates `posts.number_of_bookmarks` + `updated_at`.
+   * Creates or removes a bookmark in a transaction; `posts.number_of_bookmarks` is kept by the triggers on
+   * `bookmarks`.
    * @throws if the post does not exist or required fields are missing
    */
   async toggle(
@@ -62,15 +63,6 @@ class BookmarkModel {
         `;
         const deleteResult = await connection.query(deleteSql, [postId, userId]);
 
-        if (deleteResult.rowCount === 1) {
-          const updateCounterSql = `
-            UPDATE posts
-            SET number_of_bookmarks = number_of_bookmarks - 1, updated_at = NOW()
-            WHERE post_id = $1
-          `;
-          await connection.query(updateCounterSql, [postId]);
-        }
-
         await connection.query('COMMIT');
         if (deleteResult.rowCount === 1) {
           return { bookmark_id: existingBookmarkId, action: 'unbookmarked' };
@@ -87,13 +79,6 @@ class BookmarkModel {
 
         if (insertResult.rowCount === 1) {
           const row = insertResult.rows[0];
-          const updateCounterSql = `
-            UPDATE posts
-            SET number_of_bookmarks = number_of_bookmarks + 1, updated_at = NOW()
-            WHERE post_id = $1
-          `;
-          await connection.query(updateCounterSql, [postId]);
-
           await connection.query('COMMIT');
           return {
             bookmark_id: row.bookmark_id,

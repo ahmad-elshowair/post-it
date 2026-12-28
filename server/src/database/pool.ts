@@ -19,6 +19,9 @@ const pool = new Pool({
   max: config.db_pool_max,
   connectionTimeoutMillis: config.db_connection_timeout_ms,
   idleTimeoutMillis: config.db_idle_timeout_ms,
+  // So that now(), default values and comparisons mean the same instant on every connection, whatever the
+  // database server's or the host's zone is.
+  options: '-c TimeZone=UTC',
 });
 
 pool.on('error', (error: Error) => {

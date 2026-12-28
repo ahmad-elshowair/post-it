@@ -1,6 +1,6 @@
 # post-it Development Guidelines
 
-Auto-generated from all feature plans. Last updated: 2026-12-27
+Auto-generated from all feature plans. Last updated: 2026-12-28
 
 ## Active Technologies
 
@@ -88,8 +88,7 @@ A comment says what the code cannot. It never repeats what a name, a type or a s
 - **Keep on deliberate choices**: the comment on code that looks wrong, redundant or simplifiable but is correct — it says why the code is correct
 - **Fix the code instead**: when a name or a structure needs a comment to be understood, rename or restructure it
 - **Doc comment or line comment**: `/** */` is for what other modules call (a function, a method, a middleware); `//` is for what happens inside a function and for what a module keeps to itself
-- **Requirement tags**: `FR-0xx` only on a comment that states the rule the code implements, never as decoration on a section label
-- **A repeated ID names its spec**: when an ID exists in more than one spec, the tag names the spec that defines it, as `FR-007 (spec 001)`: the spec whose rule the words beside the tag state
+- **No requirement IDs**: a comment states its rule in words and never cites a requirement, a scenario or a spec (`FR-0xx`, `SC-0xx`, `(spec 015)`); the traceability lives in `specs/` and in the commit message
 - **Before proposing a commit**: read every new file for comments that break these rules
 
 ### General Rules
@@ -111,7 +110,7 @@ A comment says what the code cannot. It never repeats what a name, a type or a s
 <!-- SPECKIT START -->
 ## Active Feature Plan
 
-- **Current plan**: [`specs/015-server-hardening/tasks.md`](specs/015-server-hardening/tasks.md) — Server Hardening & Known Gaps on branch `015-server-hardening` (37 FRs, 19 SCs, 0 `[NEEDS CLARIFICATION]` markers, 102/102 checklist items verified, 49 tasks across Phases A–E, 20/20 `analyze.md` findings resolved). Next: Step 8 Phase A (`/speckit-implement`); Steps 0, 1, 2, 3, 4, 4b, 5, 6, 7 and 7b are done, and the constitution is at v1.7.0.
+- **Current plan**: [`specs/015-server-hardening/tasks.md`](specs/015-server-hardening/tasks.md) — Server Hardening & Known Gaps on branch `015-server-hardening` (37 FRs, 19 SCs, 0 `[NEEDS CLARIFICATION]` markers, 102/102 checklist items verified, 49 tasks across Phases A–E, 20/20 `analyze.md` findings resolved). Next: Step 8 Phase B (`/speckit-implement`); Steps 0, 1, 2, 3, 4, 4b, 5, 6, 7, 7b and Step 8 Phase A (`T001–T012`) are done, and the constitution is at v1.7.0.
 <!-- SPECKIT END -->
 
 <!-- MANUAL ADDITIONS START -->

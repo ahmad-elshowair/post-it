@@ -32,7 +32,9 @@ export default class FollowModel {
     }
   }
 
-  /** Idempotent via `ON CONFLICT DO NOTHING`; increments follower/following counts only on insert. */
+  /**
+   * Idempotent via `ON CONFLICT DO NOTHING`; the counters on `users` are kept by the triggers on `follows`.
+   */
   async follow(
     user_id_following: string,
     user_id_followed: string,
@@ -54,14 +56,6 @@ export default class FollowModel {
       const insertResult = await connection.query(insertSql, [user_id_following, user_id_followed]);
 
       if (insertResult.rowCount === 1) {
-        await connection.query(
-          'UPDATE users SET number_of_followings = number_of_followings + 1 WHERE user_id = $1',
-          [user_id_following],
-        );
-        await connection.query(
-          'UPDATE users SET number_of_followers = number_of_followers + 1 WHERE user_id = $1',
-          [user_id_followed],
-        );
         await connection.query('COMMIT');
         return { message: `Followed successfully!`, action: 'followed' };
       } else {
@@ -77,7 +71,9 @@ export default class FollowModel {
     }
   }
 
-  /** Decrements follower/following counts (clamped at 0) only when a row is deleted. */
+  /**
+   * Changes nothing when no row is deleted; the counters on `users` are kept by the triggers on `follows`.
+   */
   async unFollow(
     user_id_following: string,
     user_id_followed: string,
@@ -98,14 +94,6 @@ export default class FollowModel {
       const deleteResult = await connection.query(deleteSql, [user_id_following, user_id_followed]);
 
       if (deleteResult.rowCount === 1) {
-        await connection.query(
-          'UPDATE users SET number_of_followings = number_of_followings - 1 WHERE user_id = $1 AND number_of_followings > 0',
-          [user_id_following],
-        );
-        await connection.query(
-          'UPDATE users SET number_of_followers = number_of_followers - 1 WHERE user_id = $1 AND number_of_followers > 0',
-          [user_id_followed],
-        );
         await connection.query('COMMIT');
         return { message: `Unfollowed successfully!` };
       } else {

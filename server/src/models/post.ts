@@ -237,19 +237,9 @@ class PostModel {
         throw new AppError('Post not found', 404);
       }
 
-      const tagIdsResult = await connection.query(
-        `SELECT tag_id FROM post_tags WHERE post_id = $1`,
-        [id],
-      );
-      const affectedTagIds = tagIdsResult.rows.map((r) => r.tag_id);
-
       const deleteResult = await connection.query('DELETE FROM posts WHERE post_id = $1', [id]);
       if (deleteResult.rowCount === 0) {
         throw new AppError('Post not found', 404);
-      }
-
-      for (const tagId of affectedTagIds) {
-        await tag_model.decrementPostCount(tagId, connection);
       }
       await connection.query('COMMIT');
       return { message: `POST: ${id} HAS BEEN DELETED !` };

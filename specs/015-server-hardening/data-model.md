@@ -46,6 +46,10 @@ var fs = require('fs');
 var path = require('path');
 var Promise;
 
+/**
+ * We receive the dbmigrate dependency from dbmigrate initially.
+ * This enables us to not have to rely on NODE_PATH.
+ */
 exports.setup = function (options, seedLink) {
   dbm = options.dbmigrate;
   type = dbm.dataType;
@@ -93,13 +97,15 @@ exports._meta = {
 ### `server/migrations/sqls/20261225000001-convert-timestamps-to-timestamptz-up.sql`
 
 ```sql
-BEGIN;
-
 -- ───── LOCK & STATEMENT BOUNDS ──────────────────────────────
+-- No BEGIN or COMMIT here: db-migrate opens one transaction around this file and its own migrations-row
+-- insert, so the two commit together. A BEGIN inside would only warn, and its COMMIT would land early.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 
 -- ───── CONVERT 9 APPLICATION COLUMNS (migrations.run_on EXCLUDED) ──────────────────────────────
+-- Existing values are read as UTC. In a database whose rows were written under another zone Z they shift
+-- by Z's offset, so such a database is dumped before this runs.
 -- PostgreSQL preserves DEFAULT expressions, NOT NULL constraints, indexes, and unrelated triggers.
 -- Multi-column tables are altered in one statement so each table is rewritten once.
 ALTER TABLE follows
@@ -120,20 +126,19 @@ ALTER TABLE refresh_tokens
 ALTER TABLE users
   ALTER COLUMN created_at TYPE TIMESTAMPTZ USING created_at AT TIME ZONE 'UTC',
   ALTER COLUMN updated_at TYPE TIMESTAMPTZ USING updated_at AT TIME ZONE 'UTC';
-
-COMMIT;
 ```
 
 ### `server/migrations/sqls/20261225000001-convert-timestamps-to-timestamptz-down.sql`
 
 ```sql
-BEGIN;
-
 -- ───── LOCK & STATEMENT BOUNDS ──────────────────────────────
+-- No BEGIN or COMMIT here: db-migrate opens one transaction around this file and its own migrations-row
+-- delete, so the two commit together. A BEGIN inside would only warn, and its COMMIT would land early.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 
 -- ───── RESTORE NAIVE TIMESTAMP (INTERPRETED AS UTC) ──────────────────────────────
+-- Lossless for rows written under UTC; see the up migration for the others.
 ALTER TABLE follows
   ALTER COLUMN created_on TYPE TIMESTAMP WITHOUT TIME ZONE USING created_on AT TIME ZONE 'UTC';
 
@@ -152,8 +157,6 @@ ALTER TABLE refresh_tokens
 ALTER TABLE users
   ALTER COLUMN created_at TYPE TIMESTAMP WITHOUT TIME ZONE USING created_at AT TIME ZONE 'UTC',
   ALTER COLUMN updated_at TYPE TIMESTAMP WITHOUT TIME ZONE USING updated_at AT TIME ZONE 'UTC';
-
-COMMIT;
 ```
 
 ---
@@ -169,9 +172,9 @@ Identical wrapper structure to Migration 1, pointing to `20261225000002-counter-
 ### `server/migrations/sqls/20261225000002-counter-maintenance-triggers-up.sql`
 
 ```sql
-BEGIN;
-
 -- ───── LOCK & STATEMENT BOUNDS ──────────────────────────────
+-- No BEGIN or COMMIT here: db-migrate opens one transaction around this file and its own migrations-row
+-- insert, so the two commit together. A BEGIN inside would only warn, and its COMMIT would land early.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 
@@ -226,6 +229,7 @@ EXECUTE FUNCTION maintain_bookmark_count_on_insert();
 CREATE OR REPLACE FUNCTION maintain_bookmark_count_on_delete()
 RETURNS TRIGGER AS $$
 BEGIN
+  -- Safe under ON DELETE CASCADE on posts: affects 0 rows when parent post is already gone.
   UPDATE posts
   SET number_of_bookmarks = GREATEST(0, COALESCE(number_of_bookmarks, 0) - 1)
   WHERE post_id = OLD.post_id;
@@ -302,6 +306,8 @@ EXECUTE FUNCTION maintain_follow_counts_on_insert();
 CREATE OR REPLACE FUNCTION maintain_follow_counts_on_delete()
 RETURNS TRIGGER AS $$
 BEGIN
+  -- The same ascending order as the insert trigger: two users unfollowing each other at once lock the
+  -- same row first, so they wait for each other instead of deadlocking.
   IF OLD.user_id_following < OLD.user_id_followed THEN
     UPDATE users
     SET number_of_followings = GREATEST(0, COALESCE(number_of_followings, 0) - 1)
@@ -357,7 +363,9 @@ AFTER DELETE ON post_tags
 FOR EACH ROW
 EXECUTE FUNCTION maintain_tag_post_count_on_delete();
 
--- ───── ONE-TIME BACKFILL (FR-009: ALL 6 COUNTERS + SHARES; updated_at UNTOUCHED) ──────────────────────────────
+-- ───── ONE-TIME BACKFILL ──────────────────────────────
+-- Only the rows whose counters drifted are rewritten, and neither posts nor users has an updated_at
+-- trigger, so no update time moves.
 UPDATE posts p
 SET
   number_of_likes = (SELECT COUNT(*)::int FROM likes l WHERE l.post_id = p.post_id),
@@ -392,6 +400,7 @@ ALTER TABLE users
   ALTER COLUMN number_of_followings SET NOT NULL;
 
 -- ───── NON-NEGATIVE CHECK CONSTRAINTS ──────────────────────────────
+-- Each is added only where its name is free, so a database that already carries one is not stopped.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_posts_number_of_likes') THEN
@@ -410,16 +419,14 @@ BEGIN
     ALTER TABLE users ADD CONSTRAINT chk_users_number_of_followings CHECK (number_of_followings >= 0);
   END IF;
 END $$;
-
-COMMIT;
 ```
 
 ### `server/migrations/sqls/20261225000002-counter-maintenance-triggers-down.sql`
 
 ```sql
-BEGIN;
-
 -- ───── LOCK & STATEMENT BOUNDS ──────────────────────────────
+-- No BEGIN or COMMIT here: db-migrate opens one transaction around this file and its own migrations-row
+-- delete, so the two commit together. A BEGIN inside would only warn, and its COMMIT would land early.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 
@@ -462,8 +469,6 @@ DROP TRIGGER IF EXISTS trg_maintain_like_count_on_delete ON likes;
 DROP FUNCTION IF EXISTS maintain_like_count_on_delete();
 DROP TRIGGER IF EXISTS trg_maintain_like_count_on_insert ON likes;
 DROP FUNCTION IF EXISTS maintain_like_count_on_insert();
-
-COMMIT;
 ```
 
 > Note on `chk_posts_number_of_bookmarks`, `chk_posts_number_of_shares`, and `chk_tags_post_count`: already exist in migrations `20261211025417`, `20260622095316`, and `20260509111659`, so they are not recreated or dropped by Migration 2.

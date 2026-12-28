@@ -20,11 +20,6 @@ class CommentModel {
         comment.parent_comment_id,
       ]);
 
-      await connection.query(
-        `UPDATE posts SET number_of_comments = number_of_comments + 1 WHERE post_id = $1`,
-        [comment.post_id],
-      );
-
       await connection.query('COMMIT');
       return insertComment.rows[0];
     } catch (error) {
@@ -80,7 +75,6 @@ class CommentModel {
         throw new Error('Comment not found or does not belong to the user');
       }
 
-      const post_id = checkCommentExist.rows[0].post_id;
       const sql = `
             DELETE FROM comments
             WHERE comment_id = $1 AND user_id = $2
@@ -88,10 +82,6 @@ class CommentModel {
 
       await connection.query(sql, [comment_id, user_id]);
 
-      await connection.query(
-        `UPDATE posts SET number_of_comments = GREATEST(number_of_comments - 1, 0) WHERE post_id = $1`,
-        [post_id],
-      );
       await connection.query('COMMIT');
       return { message: 'Comment deleted successfully' };
     } catch (error) {
