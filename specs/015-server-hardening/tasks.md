@@ -2,7 +2,7 @@
 
 **Input**: Design documents from `/specs/015-server-hardening/` (`spec.md`, `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/`).
 **Branch**: `015-server-hardening` | **Constitution**: `v1.7.0` (Articles I–IX) | **Date**: `2026-12-27`
-**Write Scope**: `server/` (plus `specs/011-shares-reposts/contracts/shares-api.md` verification in Phase E). Zero `client/` changes.
+**Write Scope**: `server/` (plus `specs/011-shares-reposts/contracts/shares-api.md` verification in Phase E). Zero `client/` changes inside the tasks. One sits outside them, committed after Phase B on 2026-12-28: `client/src/api/axiosInstance.ts` leaves the `401` of a refused login to the page (spec.md, Session 2026-12-28). Phase D: when `FR-037` answers a wrong `current_password` with `401`, that route needs the same exception.
 
 ## Format & Conventions
 

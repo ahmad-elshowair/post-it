@@ -21,9 +21,17 @@ api.interceptors.response.use(
     const originalRequest = error.config;
     const status = error?.response?.status;
     const refreshTokenUrl = '/auth/refresh-token';
+    // The login route answers 401 for credentials it refuses, and the page shows that message.
+    // A refresh here would find no session, log the visitor out and reload the page over it.
+    const loginUrl = '/auth/login';
 
     // IF THE ERROR IS A 401 AND WE HAVEN'T RETRIED YET
-    if (status === 401 && !originalRequest._retry && originalRequest.url !== refreshTokenUrl) {
+    if (
+      status === 401 &&
+      !originalRequest._retry &&
+      originalRequest.url !== refreshTokenUrl &&
+      originalRequest.url !== loginUrl
+    ) {
       originalRequest._retry = true;
       try {
         console.log(

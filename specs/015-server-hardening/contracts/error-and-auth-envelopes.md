@@ -44,7 +44,7 @@ Additionally, a valid JWT payload lacking `decodedUser.id` is rejected with `403
 | `sendAuthStatusResponse` (`:119`) | `401` | `false` | `message: \`Authentication failed: ${userData.error}\``, `authenticated: false` |
 | `sendAuthStatusResponse` (`:132`) | `200` | `true` | `message`, `authenticated: true`, `user`, optional `csrf`, `fingerprint`, `expiresAt` |
 
-**Client compatibility verified (`2026-12-25`)**: `client/src/api/ApiError.ts` and `client/src/services/authService.ts` match `error === 'CSRF token mismatch!'` and read `message`/`errors` only; `useSecureApi.ts` reads `success` only on `2xx` responses. Zero client changes required.
+**Client compatibility verified (`2026-12-25`)**: `client/src/api/ApiError.ts` and `client/src/services/authService.ts` match `error === 'CSRF token mismatch!'` and read `message`/`errors` only; `useSecureApi.ts` reads `success` only on `2xx` responses. Zero client changes required for the envelope. Corrected `2026-12-28`: one client change is required for a status. `client/src/api/axiosInstance.ts` read every `401` outside the refresh route as an expired session and reloaded the login page over the `401` of FR-022; it leaves `/auth/login` to the caller since. The same interceptor meets the `401` of a wrong `current_password` (FR-037) in Phase D.
 
 ---
 

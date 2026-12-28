@@ -16,7 +16,7 @@ Spec 015 hardens the Express + PostgreSQL 15+ server and closes every known gap 
 **Storage**: PostgreSQL 15+ (raw parameterized SQL, no ORM; `db-migrate` migrations in `server/migrations/`), Redis (rate limits & RBAC permission cache; in-process fake in test mode), local filesystem via `UPLOAD_STORAGE_DIR` and `DM_STORAGE_DIR`
 **Testing**: Vitest 5.1 (`setup` -> `unit` -> `model` -> `api`), `@vitest/coverage-v8` (`COVERAGE_THRESHOLDS` from `server/tests/helpers/coverageSets.ts`), `supertest` 7.3, real PostgreSQL `post_it_test` via `useTestDatabase()` (zero mocked `pg`)
 **Target Platform**: Node.js Linux/macOS server (local dev: macOS + local PostgreSQL 15+ defaulting to `Asia/Ho_Chi_Minh`)
-**Project Type**: Backend web service hardening (`server/` only; `client/` untouched)
+**Project Type**: Backend web service hardening (`server/` only; `client/` untouched but for one condition in its response interceptor, 2026-12-28)
 **Performance Goals**: Zero connection timeouts across 100 consecutive 100-request cold-pool bursts (`max: 20`); single-query UTC pinning (zero extra round-trip per connection); zero `SELECT COUNT(*)` on cursor-paginated lists
 **Constraints**: All DB schema changes via reversible `db-migrate` migrations; `DATABASE_URL` guard refuses `migrate:up`/`migrate:down`/`migrate:test`; zero nested `pool.connect()` inside transactions; zero password hashes in any response; `server/public/` & `server/storage/` untouched by tests
 **Scale/Scope**: 2 new migrations, ~28 modified/new server files across `src/`, 45 dead guards removed across 11 controllers, 15+ test files created/updated, 0 client files modified, 37 FRs / 19 SCs
@@ -29,7 +29,7 @@ Spec 015 hardens the Express + PostgreSQL 15+ server and closes every known gap 
 |---|---|:---:|:---:|---|
 | **I. Full-Stack TypeScript Strictness** | Strict TS, no `any`, shared `T*`/`I*` types | PASS | PASS | Centralized `types/cursor.ts`, `TSafeUser`/`TPublicUser`/`TUpdateUserInput` in `types/users.ts`; both `typecheck` and `tsc --noEmit -p tsconfig.json` gated |
 | **II. Security & Authentication Priority** | Atomic token rotation, reuse revocation, no account enumeration, no password hash leakage, `current_password` check, parameterized SQL | PASS | PASS | `RefreshTokenModel.rotateToken` single tx + `verifyTokenStatus`/`revokeAllUserTokens` on reuse (`FR-013`); timing-equalized `401` login (`FR-022`); `PUBLIC_USER_COLUMNS`/`SELF_USER_COLUMNS` (`FR-036`); `FOR UPDATE` `current_password` check (`FR-037`) |
-| **III. Component-Driven UI & State Management** | Frontend modularity | PASS | PASS | N/A — `client/` is untouched; verified `O3`, `O1`, `O4`, `FR-036`, `FR-037` compatibility |
+| **III. Component-Driven UI & State Management** | Frontend modularity | PASS | PASS | N/A — `client/` is untouched but for one condition in `client/src/api/axiosInstance.ts`, which leaves the `401` of a refused login (FR-022) to the page instead of reading it as an expired session (2026-12-28); verified `O3`, `O1`, `O4`, `FR-036`, `FR-037` compatibility of the envelopes, and the same interceptor meets the `401` of FR-037 in Phase D |
 | **IV. Relational Data Integrity** | `db-migrate` only, transactional safety, **single `PoolClient` per transaction**, no leaked DB structure | PASS | PASS | Two atomic `db-migrate` migrations (`FR-001`, `FR-008`, `FR-009`); `externalClient?: PoolClient` propagation across 7 methods + `ReportModel.getById` (`FR-012`); `pg_advisory_xact_lock` (`FR-020`); `pgError.ts` sanitizes all `503`/`4xx` bodies |
 | **V. Predictable RESTful API Design** | REST semantics, unified `success`/`message` envelope | PASS | PASS | `success: false` added to `middlewares/auth.ts` (8), `middlewares/auth/requirePermission.ts` (6), and `utilities/auth-helpers.ts` (`handleInvalidToken`, `sendAuthStatusResponse` `false`/`true`) with byte-identical existing fields (`FR-023`) |
 | **VI. Tiered Rate Limiting** | Env-configured tiers mounted before handlers, `429` + `Retry-After` + `OR-002` log | PASS | PASS | Dedicated `uploadLimiter` (`RATE_LIMIT_UPLOAD_WINDOW_MS`/`MAX`, default 10 req/min/user) mounted after `authorizeUser` (`FR-027`) |
@@ -138,7 +138,7 @@ server/
                                             # posts.feed.api, shares.api, message.api, error.api
 ```
 
-**Structure Decision**: Existing monorepo layout (`server/` + `client/`). All changes stay inside `server/` (plus `specs/011-shares-reposts/contracts/shares-api.md` verification and `AGENTS.md`). Zero files modified under `client/`.
+**Structure Decision**: Existing monorepo layout (`server/` + `client/`). All changes stay inside `server/` (plus `specs/011-shares-reposts/contracts/shares-api.md` verification and `AGENTS.md`). One file under `client/` changes, outside every task, on 2026-12-28: `client/src/api/axiosInstance.ts`, whose interceptor leaves the `401` of a refused login to the login page (spec.md, Session 2026-12-28).
 
 ---
 
