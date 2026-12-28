@@ -22,7 +22,12 @@ export const getUsers = async (req: Request, res: Response, next: NextFunction) 
       paginationOptions.direction,
     );
 
-    const result = createPaginationResult(users, paginationOptions, 'user_id');
+    const result = createPaginationResult(
+      users,
+      paginationOptions,
+      'user_id',
+      paginationOptions.direction === 'previous',
+    );
 
     return sendResponse.success<IPaginatedResult<TUser>>(res, result, 200);
   } catch (error) {

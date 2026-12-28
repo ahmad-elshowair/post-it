@@ -2,6 +2,7 @@ import { PoolClient, QueryResult } from 'pg';
 import pool from '../database/pool.js';
 import { Like, TUsersLike } from '../types/like.js';
 import { AppError } from '../utilities/appError.js';
+import { isUuid, MAX_PAGE_SIZE } from '../utilities/cursorValidation.js';
 
 class LikeModel {
   private validateRequiredFields(fields: Record<string, unknown>, fieldsNames: string[]): void {
@@ -106,7 +107,12 @@ class LikeModel {
     }
   }
 
-  /** @param cursor - `user_id` of the edge item from the previous page */
+  /**
+   * Ordered most-recent-first; expects `limit + 1` from caller for `hasMore` detection, and returns at most
+   * `MAX_PAGE_SIZE + 1` rows.
+   * @param cursor - `user_id` of the edge item from the previous page
+   * @throws AppError (400) when the cursor is not a UUID or names no like of this post
+   */
   async getLikesByPostId(
     post_id: string,
     limit: number = 10,
@@ -114,6 +120,11 @@ class LikeModel {
     direction: 'next' | 'previous' = 'next',
   ): Promise<{ users: TUsersLike[] }> {
     this.validateRequiredFields({ post_id }, ['post_id']);
+
+    if (cursor && !isUuid(cursor)) {
+      throw new AppError('Invalid pagination cursor', 400);
+    }
+    const pageLimit = Math.min(Math.max(1, limit), MAX_PAGE_SIZE + 1);
 
     const connection: PoolClient = await pool.connect();
     try {
@@ -135,26 +146,36 @@ class LikeModel {
       `;
 
       if (cursor) {
-        if (direction === 'next') {
-          sql +=
-            ' AND l.created_at < (SELECT created_at FROM likes WHERE post_id = $1 AND user_id = $2)';
-        } else {
-          sql +=
-            ' AND l.created_at > (SELECT created_at FROM likes WHERE post_id = $1 AND user_id = $2)';
+        const anchor = await connection.query(
+          `SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_ts
+           FROM likes
+           WHERE post_id = $1 AND user_id = $2`,
+          [post_id, cursor],
+        );
+        if (anchor.rowCount === 0) {
+          throw new AppError('Invalid pagination cursor', 400);
         }
-        params.push(cursor);
+
+        params.push(anchor.rows[0].cursor_ts, cursor);
+        const operator = direction === 'next' ? '<' : '>';
+        sql += ` AND (l.created_at, l.user_id) ${operator} ($2::timestamptz, $3::uuid)`;
       }
 
-      sql += direction === 'next' ? ' ORDER BY l.created_at DESC' : ' ORDER BY l.created_at ASC';
+      sql +=
+        direction === 'next'
+          ? ' ORDER BY l.created_at DESC, l.user_id DESC'
+          : ' ORDER BY l.created_at ASC, l.user_id ASC';
 
       sql += ` LIMIT $${params.length + 1}`;
-
-      params.push(limit);
+      params.push(pageLimit);
 
       const result: QueryResult<TUsersLike> = await connection.query(sql, params);
 
-      return { users: result.rows };
+      return { users: direction === 'previous' ? result.rows.reverse() : result.rows };
     } catch (error) {
+      if (error instanceof AppError) {
+        throw error;
+      }
       console.error('[LIKE MODEL] getLikesByPostId error', error);
       throw new Error(`Failed to get likes by post id: ${(error as Error).message}`, {
         cause: error,

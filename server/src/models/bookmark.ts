@@ -2,6 +2,7 @@ import { PoolClient, QueryResult } from 'pg';
 import pool from '../database/pool.js';
 import { TBookmark } from '../types/bookmark.js';
 import { AppError } from '../utilities/appError.js';
+import { isUuid, MAX_PAGE_SIZE } from '../utilities/cursorValidation.js';
 
 class BookmarkModel {
   private validateRequiredFields(fields: Record<string, unknown>, fieldsNames: string[]): void {
@@ -106,8 +107,10 @@ class BookmarkModel {
   }
 
   /**
-   * Ordered most-recently-saved first; expects `limit + 1` from caller for `hasMore` detection.
+   * Ordered most-recently-saved first; expects `limit + 1` from caller for `hasMore` detection, and returns
+   * at most `MAX_PAGE_SIZE + 1` rows.
    * @param cursor - `bookmark_id` from the edge of the previous page
+   * @throws AppError (400) when the cursor is not a UUID or names no bookmark of this user
    */
   async getUserBookmarks(
     userId: string,
@@ -116,6 +119,11 @@ class BookmarkModel {
     direction: 'next' | 'previous' = 'next',
   ): Promise<TBookmark[]> {
     this.validateRequiredFields({ user_id: userId }, ['user_id']);
+
+    if (cursor && !isUuid(cursor)) {
+      throw new AppError('Invalid pagination cursor', 400);
+    }
+    const pageLimit = Math.min(Math.max(1, limit), MAX_PAGE_SIZE + 1);
 
     const connection: PoolClient = await pool.connect();
     try {
@@ -134,22 +142,19 @@ class BookmarkModel {
       `;
 
       if (cursor) {
-        const cursorCheck = await connection.query(
-          `SELECT created_at FROM bookmarks WHERE bookmark_id = $1`,
-          [cursor],
+        const anchor = await connection.query(
+          `SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_ts
+           FROM bookmarks
+           WHERE bookmark_id = $2 AND user_id = $1`,
+          [userId, cursor],
         );
-
-        if (cursorCheck.rows.length > 0) {
-          const timestamp = cursorCheck.rows[0].created_at;
-          if (direction === 'next') {
-            sql += ` AND created_at < $2`;
-          } else {
-            sql += ` AND created_at > $2`;
-          }
-          params.push(timestamp);
-        } else {
-          console.warn(`Bookmark with ID ${cursor} not found for pagination`);
+        if (anchor.rowCount === 0) {
+          throw new AppError('Invalid pagination cursor', 400);
         }
+
+        params.push(anchor.rows[0].cursor_ts, cursor);
+        const operator = direction === 'next' ? '<' : '>';
+        sql += ` AND (created_at, bookmark_id) ${operator} ($2::timestamptz, $3::uuid)`;
       }
 
       sql +=
@@ -158,12 +163,15 @@ class BookmarkModel {
           : ' ORDER BY created_at ASC, bookmark_id ASC';
 
       sql += ` LIMIT $${params.length + 1}`;
-      params.push(limit);
+      params.push(pageLimit);
 
       const result: QueryResult<TBookmark> = await connection.query(sql, params);
 
       return direction === 'previous' ? result.rows.reverse() : result.rows;
     } catch (error) {
+      if (error instanceof AppError) {
+        throw error;
+      }
       console.error('[BOOKMARK MODEL] getUserBookmarks error', error);
       throw new Error(`Failed to get user bookmarks: ${(error as Error).message}`, {
         cause: error,

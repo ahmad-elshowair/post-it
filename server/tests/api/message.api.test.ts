@@ -3,9 +3,11 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import app from '../../src/app.js';
+import pool from '../../src/database/pool.js';
 import MessageModel from '../../src/models/message.js';
 import { buildConversationKey } from '../../src/types/message.js';
-import { apiClient } from '../helpers/api.js';
+import { encodeCompositeCursor } from '../../src/utilities/messageCursor.js';
+import { apiClient, standardError } from '../helpers/api.js';
 import { queryOne, queryRows, useTestDatabase } from '../helpers/db.js';
 import { linkPreviewFake } from '../helpers/fakes/linkPreview.js';
 import { createFollow, createUsers } from '../helpers/fixtures.js';
@@ -413,6 +415,113 @@ describe('DM inbox, requests, history, and blocks queries', () => {
       status: 400,
       message: 'Invalid pagination cursor',
     });
+  });
+
+  const cursorEndpoints = [
+    {
+      label: 'conversations',
+      path: (_peerId: string, _key: string) => '/api/messages/conversations',
+    },
+    { label: 'requests', path: (_peerId: string, _key: string) => '/api/messages/requests' },
+    {
+      label: 'conversation by key',
+      path: (_peerId: string, key: string) => `/api/messages/conversations/${key}`,
+    },
+    {
+      label: 'conversation by user',
+      path: (peerId: string, _key: string) => `/api/messages/${peerId}`,
+    },
+    { label: 'blocks', path: (_peerId: string, _key: string) => '/api/messages/blocks' },
+  ];
+  const keyedList = new Set(['conversations', 'requests']);
+  const ts = '2026-01-01T12:34:56.123456Z';
+  const malformedFor = (label: string) =>
+    keyedList.has(label)
+      ? [
+          {
+            kind: 'a single UUID where a conversation key is expected',
+            cursor: encodeCompositeCursor(ts, randomUUID()),
+          },
+          {
+            kind: 'a ts of a bare year',
+            cursor: encodeCompositeCursor('2024', `${randomUUID()}:${randomUUID()}`),
+          },
+        ]
+      : [
+          {
+            kind: 'a conversation key where a UUID is expected',
+            cursor: encodeCompositeCursor(ts, `${randomUUID()}:${randomUUID()}`),
+          },
+          { kind: 'an id that is not a UUID', cursor: encodeCompositeCursor(ts, 'not-a-uuid') },
+          { kind: 'a ts of a bare year', cursor: encodeCompositeCursor('2024', randomUUID()) },
+        ];
+
+  it.each(
+    cursorEndpoints.flatMap((endpoint) =>
+      malformedFor(endpoint.label).map((malformed) => ({ ...endpoint, ...malformed })),
+    ),
+  )('returns 400 without querying the database for $kind on $label', async ({ path, cursor }) => {
+    const [alice, bob] = await createUsers(2);
+    const key = buildConversationKey(alice.user_id, bob.user_id);
+    const connectSpy = vi.spyOn(pool, 'connect');
+    const querySpy = vi.spyOn(pool, 'query');
+
+    try {
+      const response = await apiClient(app, alice.user_id)
+        .get(path(bob.user_id, key))
+        .query({ cursor });
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(standardError(400, 'Invalid pagination cursor'));
+      expect(connectSpy).not.toHaveBeenCalled();
+      expect(querySpy).not.toHaveBeenCalled();
+    } finally {
+      connectSpy.mockRestore();
+      querySpy.mockRestore();
+    }
+  });
+
+  it('pages the conversation list and the request list by a cursor that carries a conversation key', async () => {
+    const [alice, bob] = await makeMutualUsers();
+    const [charlie, dana] = await createUsers(2);
+    await createFollow({ user_id_following: charlie.user_id, user_id_followed: bob.user_id });
+    await createFollow({ user_id_following: bob.user_id, user_id_followed: charlie.user_id });
+    const otherUserId = (response: {
+      body: { data: { otherParticipant: { userId: string } }[] };
+    }) => response.body.data.map((entry) => entry.otherParticipant.userId);
+    await messageModel.sendMessage({
+      senderId: alice.user_id,
+      recipientId: bob.user_id,
+      content: 'Inbox 1',
+    });
+    await messageModel.sendMessage({
+      senderId: charlie.user_id,
+      recipientId: bob.user_id,
+      content: 'Inbox 2',
+    });
+    await messageModel.sendMessage({
+      senderId: dana.user_id,
+      recipientId: bob.user_id,
+      content: 'Request',
+    });
+    const bobClient = apiClient(app, bob.user_id);
+
+    const inbox = await bobClient.get('/api/messages/conversations').query({ limit: 1 });
+    expect(inbox.status).toBe(200);
+    expect(inbox.body.pagination.hasMore).toBe(true);
+    expect(otherUserId(inbox)).toEqual([charlie.user_id]);
+
+    const inboxPage2 = await bobClient.get('/api/messages/conversations').query({
+      limit: 1,
+      cursor: inbox.body.pagination.nextCursor,
+    });
+    expect(inboxPage2.status).toBe(200);
+    expect(inboxPage2.body.pagination.hasMore).toBe(false);
+    expect(otherUserId(inboxPage2)).toEqual([alice.user_id]);
+
+    const requests = await bobClient.get('/api/messages/requests').query({ limit: 1 });
+    expect(requests.status).toBe(200);
+    expect(otherUserId(requests)).toEqual([dana.user_id]);
   });
 });
 

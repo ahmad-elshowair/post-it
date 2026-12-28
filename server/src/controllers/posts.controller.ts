@@ -91,6 +91,8 @@ const index = async (req: ICustomRequest, res: Response, next: NextFunction) => 
   try {
     const userId = req.user?.id;
     const paginationOptions = getCursorPaginationOptions(req);
+    paginationOptions.originalLimit = Math.min(paginationOptions.originalLimit, 50);
+    paginationOptions.limit = paginationOptions.originalLimit + 1;
 
     const { posts } = await post_model.index(
       userId,
@@ -99,7 +101,12 @@ const index = async (req: ICustomRequest, res: Response, next: NextFunction) => 
       paginationOptions.direction,
     );
 
-    const result = createPaginationResult(posts, paginationOptions, 'post_id');
+    const result = createPaginationResult(
+      posts,
+      paginationOptions,
+      'post_id',
+      paginationOptions.direction === 'previous',
+    );
 
     return sendResponse.success<IPaginatedResult<IFeedPost>>(res, result);
   } catch (error) {

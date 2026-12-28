@@ -80,7 +80,12 @@ const getBookmarks = async (req: ICustomRequest, res: Response, next: NextFuncti
       options.direction,
     );
 
-    const result = createPaginationResult(bookmarks, options, 'bookmark_id');
+    const result = createPaginationResult(
+      bookmarks,
+      options,
+      'bookmark_id',
+      options.direction === 'previous',
+    );
 
     return sendResponse.success<IPaginatedResult<TBookmark>>(res, result, 200);
   } catch (error) {

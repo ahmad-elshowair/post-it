@@ -99,7 +99,12 @@ const getPostSharers = async (req: ICustomRequest, res: Response, next: NextFunc
       options.direction,
     );
 
-    const result = createPaginationResult<TShareUser>(sharers, options, 'share_id');
+    const result = createPaginationResult<TShareUser>(
+      sharers,
+      options,
+      'share_id',
+      options.direction === 'previous',
+    );
 
     return sendResponse.success<IPaginatedResult<TShareUser>>(res, result, 200);
   } catch (error) {

@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import pool from '../../src/database/pool.js';
+import BookmarkModel from '../../src/models/bookmark.js';
+import LikeModel from '../../src/models/like.js';
 import PostModel from '../../src/models/post.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { decodeActivityCursor } from '../../src/utilities/activityCursor.js';
+import { queryOne, useTestDatabase } from '../helpers/db.js';
 import {
   T0,
   at,
@@ -402,5 +406,161 @@ describe('PostModel.index', () => {
     const result = await postModel.index(viewer.user_id, 20);
 
     expect(result.posts.map((post) => post.post_id)).toEqual([p3.post_id, p2.post_id, p1.post_id]);
+  });
+});
+
+// ───── MICROSECOND ACTIVITY CURSORS & FEED STABILITY ──────────────────────────────
+
+const MICROS = '2026-01-01T00:01:00';
+
+/** Writes an instant no `Date` can carry: PostgreSQL keeps six fractional digits, a `Date` three. */
+const setPostUpdatedAt = (postId: string, instant: string): Promise<unknown> =>
+  queryOne('UPDATE posts SET updated_at = $1::timestamptz WHERE post_id = $2', [instant, postId]);
+
+const readPostUpdatedAt = async (postId: string): Promise<string | null> => {
+  const row = await queryOne<{ updated_at_micros: string }>(
+    `SELECT to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at_micros
+     FROM posts WHERE post_id = $1`,
+    [postId],
+  );
+  return row?.updated_at_micros ?? null;
+};
+
+const walkFeed = async (
+  viewerId: string,
+  pageSize: number,
+): Promise<{ forward: string[]; backward: string[]; cursors: string[] }> => {
+  const forward: string[] = [];
+  const cursors: string[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 10; page++) {
+    const result = await postModel.feed(viewerId, pageSize + 1, cursor, 'next');
+    forward.push(...result.data.map((item) => item.activity_id as string));
+    for (const item of result.data) {
+      expect(item).not.toHaveProperty('activity_cursor_at');
+    }
+    if (!result.pagination.hasMore) {
+      return { forward, backward: [], cursors };
+    }
+    cursor = result.pagination.nextCursor;
+    cursors.push(cursor as string);
+  }
+  throw new Error('the feed never reported the end of its pages');
+};
+
+describe('PostModel.feed with microsecond activity cursors', () => {
+  it('pages two items written inside the same millisecond without skipping or repeating either', async () => {
+    const [viewer, author] = await createUsers(2);
+    await createFollow({ user_id_following: viewer.user_id, user_id_followed: author.user_id });
+
+    const newest = await createPost({ post_id: deterministicUuid(4), user_id: author.user_id });
+    const laterTie = await createPost({ post_id: deterministicUuid(3), user_id: author.user_id });
+    const earlierTie = await createPost({ post_id: deterministicUuid(2), user_id: author.user_id });
+    const oldest = await createPost({ post_id: deterministicUuid(1), user_id: author.user_id });
+    await setPostUpdatedAt(newest.post_id, '2026-01-01T00:02:00.000000Z');
+    await setPostUpdatedAt(laterTie.post_id, `${MICROS}.000002Z`);
+    await setPostUpdatedAt(earlierTie.post_id, `${MICROS}.000001Z`);
+    await setPostUpdatedAt(oldest.post_id, '2026-01-01T00:00:00.000000Z');
+    const expected = [newest.post_id, laterTie.post_id, earlierTie.post_id, oldest.post_id];
+
+    // Page size 2: the two items inside one millisecond sit on either side of the page boundary.
+    const { forward, cursors } = await walkFeed(viewer.user_id, 2);
+    expect(forward).toEqual(expected);
+    expect(cursors).toHaveLength(1);
+    expect(decodeActivityCursor(cursors[0])).toEqual({
+      at: `${MICROS}.000002Z`,
+      id: laterTie.post_id,
+    });
+
+    // Walk back from the last page to the first, one page at a time.
+    const lastPage = await postModel.feed(viewer.user_id, 3, cursors[0], 'next');
+    const backward: string[] = [...lastPage.data.map((item) => item.activity_id as string)];
+    let previousCursor = lastPage.pagination.previousCursor;
+    for (let page = 0; page < 10; page++) {
+      const result = await postModel.feed(viewer.user_id, 3, previousCursor, 'previous');
+      backward.unshift(...result.data.map((item) => item.activity_id as string));
+      if (!result.pagination.hasMore) {
+        break;
+      }
+      previousCursor = result.pagination.previousCursor;
+    }
+    expect(backward).toEqual(expected);
+  });
+
+  it('accepts a cursor issued before microseconds were kept and returns the page after it', async () => {
+    const [viewer, author] = await createUsers(2);
+    await createFollow({ user_id_following: viewer.user_id, user_id_followed: author.user_id });
+    const newest = await createPost({ post_id: deterministicUuid(4), user_id: author.user_id });
+    const laterTie = await createPost({ post_id: deterministicUuid(3), user_id: author.user_id });
+    const earlierTie = await createPost({ post_id: deterministicUuid(2), user_id: author.user_id });
+    await setPostUpdatedAt(newest.post_id, '2026-01-01T00:02:00.000000Z');
+    await setPostUpdatedAt(laterTie.post_id, `${MICROS}.000002Z`);
+    await setPostUpdatedAt(earlierTie.post_id, `${MICROS}.000001Z`);
+
+    const legacyCursor = Buffer.from(`2026-01-01T00:02:00.000Z|${newest.post_id}`).toString(
+      'base64',
+    );
+
+    const result = await postModel.feed(viewer.user_id, 11, legacyCursor, 'next');
+
+    expect(result.data.map((item) => item.activity_id)).toEqual([
+      laterTie.post_id,
+      earlierTie.post_id,
+    ]);
+  });
+
+  it.each([
+    { label: 'an empty id', payload: `${MICROS}.000000Z|` },
+    { label: 'an id that is not a UUID', payload: `${MICROS}.000000Z|not-a-uuid` },
+    {
+      label: 'a ts that is not the ISO format the server writes',
+      payload: `2024|${deterministicUuid(1)}`,
+    },
+    { label: 'two pipes', payload: `${MICROS}.000000Z|extra|${deterministicUuid(1)}` },
+  ])('refuses $label with 400 before any connection is opened', async ({ payload }) => {
+    const [viewer] = await createUsers(1);
+    const connectSpy = vi.spyOn(pool, 'connect');
+    const cursor = Buffer.from(payload).toString('base64');
+
+    try {
+      await expect(postModel.feed(viewer.user_id, 11, cursor, 'next')).rejects.toMatchObject({
+        name: 'AppError',
+        status: 400,
+        message: 'Invalid pagination cursor',
+      });
+      await expect(postModel.userPosts(viewer.user_id, 11, cursor, 'next')).rejects.toMatchObject({
+        name: 'AppError',
+        status: 400,
+        message: 'Invalid pagination cursor',
+      });
+      expect(connectSpy).not.toHaveBeenCalled();
+    } finally {
+      connectSpy.mockRestore();
+    }
+  });
+
+  it('keeps the update time and the feed position of a post through repeated likes and bookmarks', async () => {
+    const [viewer, author] = await createUsers(2);
+    await createFollow({ user_id_following: viewer.user_id, user_id_followed: author.user_id });
+    const likeModel = new LikeModel();
+    const bookmarkModel = new BookmarkModel();
+    const oldest = await createPost({ user_id: author.user_id, updated_at: at(1) });
+    const middle = await createPost({ user_id: author.user_id, updated_at: at(2) });
+    const newest = await createPost({ user_id: author.user_id, updated_at: at(3) });
+    const before = await readPostUpdatedAt(middle.post_id);
+
+    for (let toggle = 0; toggle < 10; toggle++) {
+      await likeModel.like({ user_id: viewer.user_id, post_id: middle.post_id });
+      await bookmarkModel.toggle(viewer.user_id, middle.post_id);
+      expect(await readPostUpdatedAt(middle.post_id)).toBe(before);
+    }
+
+    const feed = await postModel.feed(viewer.user_id, 11);
+    expect(feed.data.map((item) => item.activity_id)).toEqual([
+      newest.post_id,
+      middle.post_id,
+      oldest.post_id,
+    ]);
+    expect(before).toBe('2026-01-01T00:02:00.000000Z');
   });
 });

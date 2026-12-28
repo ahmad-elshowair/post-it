@@ -3,15 +3,35 @@ import pool from '../database/pool.js';
 import { IPaginatedResult } from '../interfaces/IPagination.js';
 import { IFeedPost } from '../interfaces/IPost.js';
 import { Post } from '../types/post.js';
+import { TActivityCursor } from '../types/cursor.js';
 import { AppError } from '../utilities/appError.js';
 import { decodeActivityCursor, encodeActivityCursor } from '../utilities/activityCursor.js';
+import { isUuid, MAX_PAGE_SIZE } from '../utilities/cursorValidation.js';
 import { extractHashtags } from '../utilities/extractHashtags.js';
 import TagModel from './tag.js';
 
 const tag_model = new TagModel();
 
+// `activity_cursor_at` is the instant with all six digits of the database, kept for the cursor and never sent.
+type TFeedPostRow = IFeedPost & { activity_cursor_at?: string };
+
+const CURSOR_AT_POST = `to_char(p.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+const CURSOR_AT_SHARE = `to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+/** @throws AppError (400) when a cursor is given that no feed page ever wrote */
+const decodeFeedCursor = (cursor?: string): TActivityCursor | null => {
+  if (!cursor) {
+    return null;
+  }
+  const decoded = decodeActivityCursor(cursor);
+  if (!decoded) {
+    throw new AppError('Invalid pagination cursor', 400);
+  }
+  return decoded;
+};
+
 const buildFeedPage = (
-  rows: IFeedPost[],
+  rows: TFeedPostRow[],
   pageSize: number,
   direction: 'next' | 'previous' = 'next',
 ): IPaginatedResult<IFeedPost> => {
@@ -21,18 +41,17 @@ const buildFeedPage = (
   const items = direction === 'next' ? sliced : [...sliced].reverse();
   const first = items[0];
   const last = items[items.length - 1];
+  const cursorOf = (row: TFeedPostRow | undefined): string | undefined =>
+    row?.activity_cursor_at && row.activity_id
+      ? encodeActivityCursor(row.activity_cursor_at, row.activity_id)
+      : undefined;
+
   return {
-    data: items,
+    data: items.map(({ activity_cursor_at: _activityCursorAt, ...item }) => item),
     pagination: {
       hasMore,
-      nextCursor:
-        hasMore && last?.activity_at && last?.activity_id
-          ? encodeActivityCursor(last.activity_at, last.activity_id)
-          : undefined,
-      previousCursor:
-        first?.activity_at && first?.activity_id
-          ? encodeActivityCursor(first.activity_at, first.activity_id)
-          : undefined,
+      nextCursor: hasMore ? cursorOf(last) : undefined,
+      previousCursor: cursorOf(first),
     },
   };
 };
@@ -118,13 +137,21 @@ class PostModel {
     }
   }
 
-  /** Global discovery feed — excludes shares per FR-016 (spec 011). */
+  /**
+   * Global discovery feed — excludes shares. Returns at most `MAX_PAGE_SIZE + 1` rows.
+   * @throws AppError (400) when the cursor is not a UUID or names no post
+   */
   async index(
     userId?: string,
     limit: number = 10,
     cursor?: string,
     direction: 'next' | 'previous' = 'next',
   ): Promise<{ posts: IFeedPost[] }> {
+    if (cursor && !isUuid(cursor)) {
+      throw new AppError('Invalid pagination cursor', 400);
+    }
+    const pageLimit = Math.min(Math.max(1, limit), MAX_PAGE_SIZE + 1);
+
     const connection = await pool.connect();
     try {
       const params: (string | number)[] = [];
@@ -172,20 +199,30 @@ class PostModel {
       `;
 
       if (cursor) {
-        if (direction === 'next') {
-          sql += ` WHERE p.updated_at < (SELECT updated_at FROM posts WHERE post_id = $${paramIdx})`;
-        } else {
-          sql += ` WHERE p.updated_at > (SELECT updated_at FROM posts WHERE post_id = $${paramIdx})`;
+        const anchor = await connection.query(
+          `SELECT to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_ts
+           FROM posts
+           WHERE post_id = $1`,
+          [cursor],
+        );
+        if (anchor.rowCount === 0) {
+          throw new AppError('Invalid pagination cursor', 400);
         }
-        params.push(cursor);
-        paramIdx++;
+
+        const operator = direction === 'next' ? '<' : '>';
+        sql += ` WHERE (p.updated_at, p.post_id) ${operator} ($${paramIdx}::timestamptz, $${paramIdx + 1}::uuid)`;
+        params.push(anchor.rows[0].cursor_ts, cursor);
+        paramIdx += 2;
       }
 
-      sql += direction === 'next' ? ' ORDER BY p.updated_at DESC' : ' ORDER BY p.updated_at ASC';
+      sql +=
+        direction === 'next'
+          ? ' ORDER BY p.updated_at DESC, p.post_id DESC'
+          : ' ORDER BY p.updated_at ASC, p.post_id ASC';
 
       sql += ` LIMIT $${paramIdx}`;
 
-      params.push(limit);
+      params.push(pageLimit);
 
       const result: QueryResult<IFeedPost> = await connection.query(sql, params);
 
@@ -193,6 +230,9 @@ class PostModel {
 
       return { posts };
     } catch (error) {
+      if (error instanceof AppError) {
+        throw error;
+      }
       throw new Error(`index model: ${(error as Error).message}`, { cause: error });
     } finally {
       connection.release();
@@ -269,22 +309,23 @@ class PostModel {
     direction: 'next' | 'previous' = 'next',
     userId?: string,
   ): Promise<IPaginatedResult<IFeedPost>> {
+    const decoded = decodeFeedCursor(cursor);
     const connection = await pool.connect();
     try {
       const viewerId = userId ?? user_id;
       const pageSize = Math.max(0, limit - 1);
-      const decoded = cursor ? decodeActivityCursor(cursor) : null;
-      const cursorAt: Date | null = decoded ? new Date(decoded.at) : null;
+      // The instant is bound as the six-digit string, because a Date would keep three digits only.
+      const cursorAt: string | null = decoded ? decoded.at : null;
       const cursorId: string | null = decoded ? decoded.id : null;
       const next = direction === 'next';
       const order = next ? 'DESC' : 'ASC';
 
       const postCmp = next
-        ? '(p.updated_at < $3 OR (p.updated_at = $3 AND p.post_id::text < $4))'
-        : '(p.updated_at > $3 OR (p.updated_at = $3 AND p.post_id::text > $4))';
+        ? '(p.updated_at < $3 OR (p.updated_at = $3 AND p.post_id < $4::uuid))'
+        : '(p.updated_at > $3 OR (p.updated_at = $3 AND p.post_id > $4::uuid))';
       const shareCmp = next
-        ? '(s.created_at < $3 OR (s.created_at = $3 AND s.share_id::text < $4))'
-        : '(s.created_at > $3 OR (s.created_at = $3 AND s.share_id::text > $4))';
+        ? '(s.created_at < $3 OR (s.created_at = $3 AND s.share_id < $4::uuid))'
+        : '(s.created_at > $3 OR (s.created_at = $3 AND s.share_id > $4::uuid))';
 
       const sql = `
         (
@@ -292,6 +333,7 @@ class PostModel {
             'post'::text AS type,
             p.post_id::text AS activity_id,
             p.updated_at AS activity_at,
+            ${CURSOR_AT_POST} AS activity_cursor_at,
             p.post_id, p.description, p.image,
             p.number_of_likes, p.number_of_comments, p.number_of_shares,
             p.user_id, u.user_name, u.picture, u.first_name, u.last_name,
@@ -314,6 +356,7 @@ class PostModel {
             'share'::text AS type,
             s.share_id::text AS activity_id,
             s.created_at AS activity_at,
+            ${CURSOR_AT_SHARE} AS activity_cursor_at,
             p.post_id, p.description, p.image,
             p.number_of_likes, p.number_of_comments, p.number_of_shares,
             p.user_id, pu.user_name, pu.picture, pu.first_name, pu.last_name,
@@ -336,7 +379,7 @@ class PostModel {
         LIMIT $5
       `;
 
-      const result: QueryResult<IFeedPost> = await connection.query(sql, [
+      const result: QueryResult<TFeedPostRow> = await connection.query(sql, [
         user_id,
         viewerId,
         cursorAt,
@@ -363,21 +406,22 @@ class PostModel {
     cursor?: string,
     direction: 'next' | 'previous' = 'next',
   ): Promise<IPaginatedResult<IFeedPost>> {
+    const decoded = decodeFeedCursor(cursor);
     const connection = await pool.connect();
     try {
       const pageSize = Math.max(0, limit - 1);
-      const decoded = cursor ? decodeActivityCursor(cursor) : null;
-      const cursorAt: Date | null = decoded ? new Date(decoded.at) : null;
+      // The instant is bound as the six-digit string, because a Date would keep three digits only.
+      const cursorAt: string | null = decoded ? decoded.at : null;
       const cursorId: string | null = decoded ? decoded.id : null;
       const next = direction === 'next';
       const order = next ? 'DESC' : 'ASC';
 
       const postCmp = next
-        ? '(p.updated_at < $2 OR (p.updated_at = $2 AND p.post_id::text < $3))'
-        : '(p.updated_at > $2 OR (p.updated_at = $2 AND p.post_id::text > $3))';
+        ? '(p.updated_at < $2 OR (p.updated_at = $2 AND p.post_id < $3::uuid))'
+        : '(p.updated_at > $2 OR (p.updated_at = $2 AND p.post_id > $3::uuid))';
       const shareCmp = next
-        ? '(s.created_at < $2 OR (s.created_at = $2 AND s.share_id::text < $3))'
-        : '(s.created_at > $2 OR (s.created_at = $2 AND s.share_id::text > $3))';
+        ? '(s.created_at < $2 OR (s.created_at = $2 AND s.share_id < $3::uuid))'
+        : '(s.created_at > $2 OR (s.created_at = $2 AND s.share_id > $3::uuid))';
 
       const sql = `
         (
@@ -385,6 +429,7 @@ class PostModel {
             'post'::text AS type,
             p.post_id::text AS activity_id,
             p.updated_at AS activity_at,
+            ${CURSOR_AT_POST} AS activity_cursor_at,
             p.post_id, p.description, p.image,
             p.number_of_likes, p.number_of_comments, p.number_of_shares,
             p.user_id, u.user_name, u.picture, u.first_name, u.last_name,
@@ -410,6 +455,7 @@ class PostModel {
             'share'::text AS type,
             s.share_id::text AS activity_id,
             s.created_at AS activity_at,
+            ${CURSOR_AT_SHARE} AS activity_cursor_at,
             p.post_id, p.description, p.image,
             p.number_of_likes, p.number_of_comments, p.number_of_shares,
             p.user_id, pu.user_name, pu.picture, pu.first_name, pu.last_name,
@@ -435,7 +481,7 @@ class PostModel {
         LIMIT $4
       `;
 
-      const result: QueryResult<IFeedPost> = await connection.query(sql, [
+      const result: QueryResult<TFeedPostRow> = await connection.query(sql, [
         user_id,
         cursorAt,
         cursorId,
