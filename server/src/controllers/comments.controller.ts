@@ -2,7 +2,6 @@ import { NextFunction, Request, Response } from 'express';
 import { ICustomRequest } from '../interfaces/ICustomRequest.js';
 import CommentModel from '../models/comments.js';
 import { IComment } from '../types/comments.js';
-import { AppError } from '../utilities/appError.js';
 import { sendResponse } from '../utilities/response.js';
 
 const comment_model = new CommentModel();
@@ -37,7 +36,8 @@ const createComment = async (req: ICustomRequest, res: Response, next: NextFunct
 
 /**
  * @route PUT /api/comments/update/:comment_id
- * @returns 200 with the updated comment, 401 if unauthenticated
+ * @returns 200 with the updated comment, 401 if unauthenticated, 404 if no comment has that ID, 403 if another
+ *   user wrote it
  */
 const updateComment = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -49,15 +49,8 @@ const updateComment = async (req: ICustomRequest, res: Response, next: NextFunct
     const commentId = req.params.comment_id;
     const { content } = req.body;
 
-    try {
-      const updatedComment = await comment_model.update(commentId, content, user_id);
-      return sendResponse.success<IComment>(res, updatedComment, 200);
-    } catch (error) {
-      if ((error as Error).message.includes('comment not found')) {
-        throw new AppError("Comment not found or you don't have permission to update it", 404);
-      }
-      throw error;
-    }
+    const updatedComment = await comment_model.update(commentId, content, user_id);
+    return sendResponse.success<IComment>(res, updatedComment, 200);
   } catch (error) {
     next(error);
   }
@@ -65,7 +58,8 @@ const updateComment = async (req: ICustomRequest, res: Response, next: NextFunct
 
 /**
  * @route DELETE /api/comments/delete/:comment_id
- * @returns 200 with a confirmation message, 401 if unauthenticated
+ * @returns 200 with a confirmation message, 401 if unauthenticated, 404 if no comment has that ID, 403 if another
+ *   user wrote it
  */
 const deleteComment = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -77,15 +71,8 @@ const deleteComment = async (req: ICustomRequest, res: Response, next: NextFunct
 
     const commentId = req.params.comment_id;
 
-    try {
-      const deletedComment = await comment_model.delete(commentId, user_id);
-      return sendResponse.success(res, deletedComment.message);
-    } catch (error) {
-      if ((error as Error).message.includes('comment not found')) {
-        throw new AppError("Comment not found or you don't have permission to delete it", 404);
-      }
-      throw error;
-    }
+    const deletedComment = await comment_model.delete(commentId, user_id);
+    return sendResponse.success(res, deletedComment.message);
   } catch (error) {
     next(error);
   }

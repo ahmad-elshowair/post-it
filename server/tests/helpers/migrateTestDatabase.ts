@@ -1,7 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import dotenv from 'dotenv';
+import { assertNoDatabaseUrl } from '../../src/utilities/migrateGuard.js';
 import { loadTestEnvironment } from './env.js';
 import { PreflightError, checkTestDatabase, listCommittedMigrations } from './preflight.js';
 
@@ -20,19 +19,6 @@ const MIGRATION_ENVIRONMENT = 'test';
 
 // Resolved here, so that the run needs neither a shell nor the PATH.
 const DB_MIGRATE_CLI: string = createRequire(import.meta.url).resolve('db-migrate/bin/db-migrate');
-
-// ───── THE ONE REFUSAL BEFORE ANYTHING STARTS ──────────────────────────────
-
-const DATABASE_URL_MESSAGE = [
-  'DATABASE_URL is set (in the shell, or in server/.env).',
-  'db-migrate gives it priority over database.json and would migrate that database instead of TEST_PG_DATABASE.',
-  'Unset it and run the command again.',
-].join('\n');
-
-// The file is read for that one name, and nothing of it is repeated.
-const applicationEnvDefinesDatabaseUrl = (): boolean =>
-  existsSync(APPLICATION_ENV_FILE) &&
-  Object.hasOwn(dotenv.parse(readFileSync(APPLICATION_ENV_FILE)), 'DATABASE_URL');
 
 // ───── THE COMMAND ──────────────────────────────
 
@@ -69,10 +55,7 @@ const migrate = (): boolean => {
 const main = async (): Promise<number> => {
   const settings = loadTestEnvironment();
 
-  if (process.env.DATABASE_URL !== undefined || applicationEnvDefinesDatabaseUrl()) {
-    console.error(DATABASE_URL_MESSAGE);
-    return 1;
-  }
+  assertNoDatabaseUrl(process.env, APPLICATION_ENV_FILE);
 
   if (!migrate()) {
     return 1;

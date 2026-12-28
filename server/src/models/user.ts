@@ -3,6 +3,9 @@ import pool from '../database/pool.js';
 import { TFriend, TUnknownUser, TUser } from '../types/users.js';
 import { AppError } from '../utilities/appError.js';
 import { buildUpdateQuery } from '../utilities/build-update-query.js';
+import RoleModel from './role.js';
+
+const role_model = new RoleModel();
 
 class UserModel {
   async index(): Promise<TUser[]> {
@@ -63,9 +66,13 @@ class UserModel {
     }
   }
 
-  /** @throws AppError (404) if no user has that ID */
-  async getUserById(user_id: string): Promise<TUser> {
-    const connection = await pool.connect();
+  /**
+   * Joins `externalClient` when provided.
+   * @throws AppError (404) if no user has that ID
+   */
+  async getUserById(user_id: string, externalClient?: PoolClient): Promise<TUser> {
+    const connection = externalClient ?? (await pool.connect());
+    const ownsConnection = !externalClient;
     try {
       const sql = 'SELECT * FROM users WHERE user_id = ($1)';
       const result: QueryResult<TUser> = await connection.query(sql, [user_id]);
@@ -82,7 +89,7 @@ class UserModel {
       console.error('[USER MODEL] getUserById error', error);
       throw new Error(`Failed to get user by ID: ${(error as Error).message}`, { cause: error });
     } finally {
-      connection.release();
+      if (ownsConnection) connection.release();
     }
   }
 
@@ -113,8 +120,8 @@ class UserModel {
     }
   }
 
-  private async assertUserExists(user_id: string): Promise<void> {
-    await this.getUserById(user_id);
+  private async assertUserExists(user_id: string, connection: PoolClient): Promise<void> {
+    await this.getUserById(user_id, connection);
   }
 
   /** @throws AppError (404) if no user has that ID */
@@ -123,7 +130,7 @@ class UserModel {
     try {
       await connection.query('BEGIN');
 
-      await this.assertUserExists(user_id);
+      await this.assertUserExists(user_id, connection);
 
       const [updateUserQuery, values] = buildUpdateQuery(user_id, user);
       const UpdateUser: QueryResult<TUser> = await connection.query(updateUserQuery, values);
@@ -143,13 +150,16 @@ class UserModel {
     }
   }
 
-  /** @throws AppError (404) if no user has that ID */
+  /**
+   * @throws AppError (404) if no user has that ID, (403) when the user is the last active super admin
+   */
   async delete(user_id: string): Promise<{ message: string }> {
     const connection = await pool.connect();
     try {
       await connection.query('BEGIN');
 
-      await this.assertUserExists(user_id);
+      await this.assertUserExists(user_id, connection);
+      await role_model.assertNotLastActiveSuperAdmin(connection, user_id);
 
       const sql = 'DELETE FROM users WHERE user_id = ($1) RETURNING *';
 
@@ -195,13 +205,21 @@ class UserModel {
     }
   }
 
-  /** @throws AppError (404) if no user has that ID */
-  async updateOnlineStatus(user_id: string, is_online: boolean): Promise<TUser> {
-    const connection: PoolClient = await pool.connect();
+  /**
+   * Joins `externalClient` when provided; a caller that passes one commits the change itself.
+   * @throws AppError (404) if no user has that ID
+   */
+  async updateOnlineStatus(
+    user_id: string,
+    is_online: boolean,
+    externalClient?: PoolClient,
+  ): Promise<TUser> {
+    const connection: PoolClient = externalClient ?? (await pool.connect());
+    const ownsTransaction = !externalClient;
     try {
-      await connection.query('BEGIN');
+      if (ownsTransaction) await connection.query('BEGIN');
 
-      await this.assertUserExists(user_id);
+      await this.assertUserExists(user_id, connection);
 
       const sql = `
 		    UPDATE users
@@ -212,10 +230,10 @@ class UserModel {
 
       const result: QueryResult<TUser> = await connection.query(sql, [is_online, user_id]);
 
-      await connection.query('COMMIT');
+      if (ownsTransaction) await connection.query('COMMIT');
       return result.rows[0];
     } catch (error) {
-      await connection.query('ROLLBACK');
+      if (ownsTransaction) await connection.query('ROLLBACK');
       if (error instanceof AppError) {
         throw error;
       }
@@ -224,7 +242,7 @@ class UserModel {
         cause: error,
       });
     } finally {
-      connection.release();
+      if (ownsTransaction) connection.release();
     }
   }
 

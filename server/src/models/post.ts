@@ -1,4 +1,4 @@
-import { QueryResult } from 'pg';
+import { PoolClient, QueryResult } from 'pg';
 import pool from '../database/pool.js';
 import { IPaginatedResult } from '../interfaces/IPagination.js';
 import { IFeedPost } from '../interfaces/IPost.js';
@@ -38,17 +38,13 @@ const buildFeedPage = (
 };
 
 class PostModel {
-  private async checkPostExist(id: string): Promise<boolean> {
-    const connection = await pool.connect();
-    try {
-      const post: QueryResult<Post> = await connection.query(
-        `SELECT * FROM posts WHERE post_id = $1`,
-        [id],
-      );
-      return (post.rowCount ?? 0) > 0;
-    } finally {
-      connection.release();
-    }
+  // Takes the caller's connection: both callers hold a transaction while they ask.
+  private async checkPostExist(id: string, connection: PoolClient): Promise<boolean> {
+    const post: QueryResult<Post> = await connection.query(
+      `SELECT * FROM posts WHERE post_id = $1`,
+      [id],
+    );
+    return (post.rowCount ?? 0) > 0;
   }
 
   async create(post: Post): Promise<Post> {
@@ -76,6 +72,7 @@ class PostModel {
     }
   }
 
+  /** @throws AppError (404) if no post has that ID */
   async fetchPostById(post_id: string, userId?: string): Promise<IFeedPost> {
     const connection = await pool.connect();
     try {
@@ -108,10 +105,13 @@ class PostModel {
 
       const post: QueryResult<IFeedPost> = await connection.query(sql, params);
       if (post.rowCount === 0) {
-        throw new Error('Post not found');
+        throw new AppError('Post not found', 404);
       }
       return post.rows[0];
     } catch (error) {
+      if (error instanceof AppError) {
+        throw error;
+      }
       throw new Error(`fetch post by id model: ${(error as Error).message}`, { cause: error });
     } finally {
       connection.release();
@@ -127,7 +127,6 @@ class PostModel {
   ): Promise<{ posts: IFeedPost[] }> {
     const connection = await pool.connect();
     try {
-      await connection.query('BEGIN');
       const params: (string | number)[] = [];
       let paramIdx = 1;
 
@@ -192,21 +191,20 @@ class PostModel {
 
       const posts = direction === 'previous' ? result.rows.reverse() : result.rows;
 
-      await connection.query('COMMIT');
       return { posts };
     } catch (error) {
-      await connection.query('ROLLBACK');
       throw new Error(`index model: ${(error as Error).message}`, { cause: error });
     } finally {
       connection.release();
     }
   }
 
+  /** @throws AppError (404) if no post has that ID */
   async update(id: string, post: Post): Promise<Post> {
     const connection = await pool.connect();
     try {
       await connection.query('BEGIN');
-      const exists = await this.checkPostExist(id);
+      const exists = await this.checkPostExist(id, connection);
       if (!exists) {
         throw new AppError('Post not found', 404);
       }
@@ -222,17 +220,21 @@ class PostModel {
       return updatePost.rows[0];
     } catch (error) {
       await connection.query('ROLLBACK');
+      if (error instanceof AppError) {
+        throw error;
+      }
       throw new Error(`update model: ${(error as Error).message}`, { cause: error });
     } finally {
       connection.release();
     }
   }
 
+  /** @throws AppError (404) if no post has that ID */
   async delete(id: string): Promise<{ message: string }> {
     const connection = await pool.connect();
     try {
       await connection.query('BEGIN');
-      const exists = await this.checkPostExist(id);
+      const exists = await this.checkPostExist(id, connection);
       if (!exists) {
         throw new AppError('Post not found', 404);
       }
@@ -245,6 +247,9 @@ class PostModel {
       return { message: `POST: ${id} HAS BEEN DELETED !` };
     } catch (error) {
       await connection.query('ROLLBACK');
+      if (error instanceof AppError) {
+        throw error;
+      }
       throw new Error(`delete model: ${(error as Error).message}`, { cause: error });
     } finally {
       connection.release();
@@ -266,8 +271,6 @@ class PostModel {
   ): Promise<IPaginatedResult<IFeedPost>> {
     const connection = await pool.connect();
     try {
-      await connection.query('BEGIN');
-
       const viewerId = userId ?? user_id;
       const pageSize = Math.max(0, limit - 1);
       const decoded = cursor ? decodeActivityCursor(cursor) : null;
@@ -341,11 +344,8 @@ class PostModel {
         limit,
       ]);
 
-      await connection.query('COMMIT');
-
       return buildFeedPage(result.rows, pageSize, direction);
     } catch (error) {
-      await connection.query('ROLLBACK');
       throw new Error(`userPosts model: ${(error as Error).message}`, { cause: error });
     } finally {
       connection.release();
@@ -365,8 +365,6 @@ class PostModel {
   ): Promise<IPaginatedResult<IFeedPost>> {
     const connection = await pool.connect();
     try {
-      await connection.query('BEGIN');
-
       const pageSize = Math.max(0, limit - 1);
       const decoded = cursor ? decodeActivityCursor(cursor) : null;
       const cursorAt: Date | null = decoded ? new Date(decoded.at) : null;
@@ -444,11 +442,8 @@ class PostModel {
         limit,
       ]);
 
-      await connection.query('COMMIT');
-
       return buildFeedPage(result.rows, pageSize, direction);
     } catch (error) {
-      await connection.query('ROLLBACK');
       throw new Error(`feed model: ${(error as Error).message}`, { cause: error });
     } finally {
       connection.release();

@@ -34,4 +34,22 @@ pool.on('error', (error: Error) => {
   );
 });
 
+// ───── WARM-UP ──────────────────────────────
+
+/**
+ * Open one connection ahead of the first request. A failure is the caller's to report: the pool stays usable,
+ * and the next request opens its own connection.
+ */
+export const warmPool = async (): Promise<void> => {
+  const client = await pool.connect();
+
+  try {
+    await client.query('SELECT 1');
+    client.release();
+  } catch (error) {
+    client.release(error instanceof Error ? error : true);
+    throw error;
+  }
+};
+
 export default pool;

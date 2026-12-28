@@ -4,7 +4,6 @@ import pool from '../database/pool.js';
 import { emitAudit } from '../services/auditEmitter.js';
 import permissionCache from '../services/permissionCache.js';
 import { ICustomRequest } from '../interfaces/ICustomRequest.js';
-import { AppError } from '../utilities/appError.js';
 import { sendResponse } from '../utilities/response.js';
 
 const roleModel = new RoleModel();
@@ -85,12 +84,6 @@ const createRole = async (req: ICustomRequest, res: Response, next: NextFunction
       connection.release();
     }
   } catch (error) {
-    if (
-      (error as Error).message.includes('duplicate key') ||
-      (error as Error).message.includes('unique')
-    ) {
-      return next(new AppError('A role with this name already exists', 409));
-    }
     next(error);
   }
 };
@@ -148,9 +141,6 @@ const updateRole = async (req: ICustomRequest, res: Response, next: NextFunction
       connection.release();
     }
   } catch (error) {
-    if ((error as Error).message === 'Role not found') {
-      return next(new AppError('Role not found', 404));
-    }
     next(error);
   }
 };
@@ -200,13 +190,6 @@ const deleteRole = async (req: ICustomRequest, res: Response, next: NextFunction
       connection.release();
     }
   } catch (error) {
-    const msg = (error as Error).message;
-    if (msg === 'Role not found') {
-      return next(new AppError('Role not found', 404));
-    }
-    if (msg.includes('Cannot delete system-defined role')) {
-      return next(new AppError('Cannot delete system-defined role', 403));
-    }
     next(error);
   }
 };
@@ -215,7 +198,8 @@ const deleteRole = async (req: ICustomRequest, res: Response, next: NextFunction
 
 /**
  * @route POST /api/roles/:userId/assign
- * @returns 200 with the assignment record, 400 if roleId is missing, 409 on duplicate
+ * @returns 200 with the assignment record, 400 if roleId is missing, 403 when assigning `banned` would leave
+ *   no active super admin, 404 for a user or a role that does not exist, 409 on duplicate
  */
 const assignRole = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -261,21 +245,14 @@ const assignRole = async (req: ICustomRequest, res: Response, next: NextFunction
       connection.release();
     }
   } catch (error) {
-    if (
-      (error as Error).message.includes('duplicate key') ||
-      (error as Error).message.includes('unique')
-    ) {
-      return next(new AppError('User already has this role', 409));
-    }
     next(error);
   }
 };
 
 /**
- * Prevents self-lockout of last super_admin.
  * @route POST /api/roles/:userId/revoke
- * @returns 200 with confirmation, 400 if roleId is missing, 403 when a super admin removes their own
- *   super_admin role
+ * @returns 200 with confirmation, 400 if roleId is missing, 403 when the revocation would leave no active
+ *   super admin, 404 for a user, a role or an assignment that does not exist
  */
 const revokeRole = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -285,16 +262,6 @@ const revokeRole = async (req: ICustomRequest, res: Response, next: NextFunction
 
     if (!roleId) {
       return sendResponse.error(res, 'roleId is required', 400);
-    }
-
-    if (userId === revokedBy) {
-      const superAdminRole = await roleModel.getByName('super_admin');
-      if (superAdminRole && roleId === superAdminRole.role_id) {
-        const hasOtherSuperAdmin = await checkNotLastSuperAdmin(userId, revokedBy);
-        if (!hasOtherSuperAdmin) {
-          return sendResponse.error(res, 'Cannot remove your last super_admin role', 403);
-        }
-      }
     }
 
     const connection = await pool.connect();
@@ -331,21 +298,8 @@ const revokeRole = async (req: ICustomRequest, res: Response, next: NextFunction
       connection.release();
     }
   } catch (error) {
-    if ((error as Error).message === 'Role assignment not found') {
-      return next(new AppError('Role assignment not found', 404));
-    }
     next(error);
   }
-};
-
-// FR-013 (spec 005): the user retains at least one super_admin role after the revocation.
-const checkNotLastSuperAdmin = async (
-  targetUserId: string,
-  _actingUserId: string,
-): Promise<boolean> => {
-  const roles = await roleModel.getUserRoles(targetUserId);
-  const superAdminCount = roles.filter((r) => r.name === 'super_admin').length;
-  return superAdminCount > 1;
 };
 
 export default {

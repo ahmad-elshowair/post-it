@@ -36,10 +36,13 @@ const nextTag = (): string => {
   return `${sequence}_${randomBytes(3).toString('hex')}`;
 };
 
+/** The password of every user a fixture creates. */
+export const TEST_PASSWORD = 'TestPassword123!';
+
 // Hashing once per process avoids paying bcrypt cost for every test user.
 const sharedPasswordHash = (): string => {
   if (cachedPasswordHash === null) {
-    cachedPasswordHash = passwords.hashPassword('TestPassword123!');
+    cachedPasswordHash = passwords.hashPassword(TEST_PASSWORD);
   }
   return cachedPasswordHash;
 };
@@ -293,6 +296,27 @@ export function makeBookmark(overrides?: Partial<TBookmarkRow>): TBookmarkRow {
  */
 export async function createBookmark(overrides?: Partial<TBookmarkRow>): Promise<TBookmarkRow> {
   return insertOne('bookmarks', makeBookmark(overrides));
+}
+
+// ───── ROLES ──────────────────────────────
+
+export async function seededRoleId(roleName: string): Promise<string> {
+  const role = await pool.query<{ role_id: string }>('SELECT role_id FROM roles WHERE name = $1', [
+    roleName,
+  ]);
+
+  if (role.rowCount === 0) {
+    throw new Error(`No role is named "${roleName}"`);
+  }
+
+  return role.rows[0].role_id;
+}
+
+/** Returns the id of the role granted. */
+export async function grantRole(userId: string, roleName: string): Promise<string> {
+  const roleId = await seededRoleId(roleName);
+  await insertOne('user_roles', { user_id: userId, role_id: roleId });
+  return roleId;
 }
 
 // ───── AUTH TOKENS ──────────────────────────────

@@ -91,8 +91,8 @@ const update = async (req: ICustomRequest, res: Response, next: NextFunction) =>
 
 /**
  * @route DELETE /api/users/delete/:user_id
- * @returns 200 on successful deletion, 401 if unauthenticated, 403 for another user's account, 404 if no user
- *   has that ID
+ * @returns 200 on successful deletion, 401 if unauthenticated, 403 for another user's account or for the last
+ *   active super admin, 404 if no user has that ID
  */
 const deleteUser = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {

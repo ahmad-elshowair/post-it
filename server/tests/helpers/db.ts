@@ -109,6 +109,17 @@ export async function queryRows<T extends QueryResultRow>(
 }
 
 /**
+ * Close every idle connection, so that the next checkout opens a new one: the state of a pool left idle longer
+ * than its idle timeout.
+ */
+export async function emptyPool(): Promise<void> {
+  while (pool.idleCount > 0) {
+    const client = await pool.connect();
+    client.release(true);
+  }
+}
+
+/**
  * Run `fn` with every newly opened pool connection configured to `zone`, holding existing idle
  * connections aside and destroying zoned connections afterwards.
  */

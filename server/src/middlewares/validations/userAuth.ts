@@ -2,7 +2,6 @@ import { ValidationChain, check } from 'express-validator';
 import { QueryResult } from 'pg';
 import { user_model } from '../../controllers/factory.js';
 import db from '../../database/pool.js';
-import passwords from '../../utilities/passwords.js';
 
 export const checkLength = (field: string, min: number, message: string): ValidationChain =>
   check(field).isLength({ min }).withMessage(message);
@@ -42,32 +41,6 @@ const checkIsEmail: ValidationChain = check('email')
   .withMessage("Invalid email format! Example: 'example@domain-name.com'")
   .normalizeEmail();
 
-const checkPassword: ValidationChain = check('password').custom(
-  async (password: string, { req }) => {
-    const connection = await db.connect();
-    try {
-      await connection.query('BEGIN');
-      const result: QueryResult<{ password: string }> = await connection.query(
-        'SELECT password FROM users WHERE email = $1',
-        [req.body.email],
-      );
-      const user = result.rows[0];
-
-      if (user && !passwords.checkPassword(password, user.password)) {
-        throw new Error('INCORRECT PASSWORD !');
-      }
-      await connection.query('COMMIT');
-    } catch (error) {
-      await connection.query('ROLLBACK');
-      if (error instanceof Error && error.message !== ' EMAIL DOES NOT EXIST !') {
-        throw new Error(`Check Password: ${(error as Error).message}!`, { cause: error });
-      }
-    } finally {
-      connection.release();
-    }
-  },
-);
-
 const checkUserNameExists: ValidationChain = check('user_name').custom(
   async (user_name: string) => {
     try {
@@ -83,46 +56,33 @@ const checkUserNameExists: ValidationChain = check('user_name').custom(
   },
 );
 
-const isEmailExist = (context: 'register' | 'login'): ValidationChain =>
-  check('email').custom(async (email: string, { req }) => {
-    const connection = await db.connect();
-    try {
-      await connection.query('BEGIN');
-      const result: QueryResult<{ email: string }> = await connection.query(
-        'SELECT email FROM users WHERE email=$1',
-        [email],
-      );
-      const user = result.rows[0];
+const isEmailExist: ValidationChain = check('email').custom(async (email: string) => {
+  const connection = await db.connect();
+  try {
+    await connection.query('BEGIN');
+    const result: QueryResult<{ email: string }> = await connection.query(
+      'SELECT email FROM users WHERE email=$1',
+      [email],
+    );
 
-      if (context === 'login' && !user) {
-        throw new Error(`EMAIL DOES NOT EXIST !`);
-      }
-
-      if (context === 'register' && user) {
-        throw new Error(`EMAIL ALREADY EXISTS !`);
-      }
-
-      req.user = user;
-      await connection.query('COMMIT');
-    } catch (error) {
-      await connection.query('ROLLBACK');
-      throw new Error(`${(error as Error).message}`, { cause: error });
-    } finally {
-      connection.release();
+    if (result.rows[0]) {
+      throw new Error(`EMAIL ALREADY EXISTS !`);
     }
-  });
+    await connection.query('COMMIT');
+  } catch (error) {
+    await connection.query('ROLLBACK');
+    throw new Error(`${(error as Error).message}`, { cause: error });
+  } finally {
+    connection.release();
+  }
+});
 export const registerValidation = [
   checkIsEmail,
   checkPasswordLength,
   checkUserNameLength,
   checkFirstNameLength,
   checkLastNameLength,
-  isEmailExist('register'),
+  isEmailExist,
   checkUserNameExists,
 ];
-export const loginValidation = [
-  checkIsEmail,
-  checkPasswordLength,
-  isEmailExist('login'),
-  checkPassword,
-];
+export const loginValidation = [checkIsEmail, checkPasswordLength];

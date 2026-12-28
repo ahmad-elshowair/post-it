@@ -7,8 +7,8 @@
   "main": "index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "migrate:up": "db-migrate up",
-    "migrate:down": "db-migrate down",
+    "migrate:up": "tsx src/scripts/migrate.ts up",
+    "migrate:down": "tsx src/scripts/migrate.ts down",
     "lint": "eslint \"src/**/*.ts\" \"tests/**/*.ts\" vitest.config.ts",
     "lint:fix": "eslint --fix \"src/**/*.ts\" \"tests/**/*.ts\" vitest.config.ts",
     "prettier": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\" vitest.config.ts",

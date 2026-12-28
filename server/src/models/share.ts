@@ -87,7 +87,6 @@ class ShareModel {
 
     const connection: PoolClient = await pool.connect();
     try {
-      await connection.query('BEGIN');
       const params: (string | number)[] = [postId];
 
       let sql = `
@@ -136,10 +135,8 @@ class ShareModel {
 
       const result: QueryResult<TShareUser> = await connection.query(sql, params);
 
-      await connection.query('COMMIT');
       return direction === 'previous' ? result.rows.reverse() : result.rows;
     } catch (error) {
-      await connection.query('ROLLBACK');
       console.error('[SHARE MODEL] getSharesByPostId error', error);
       throw new Error(`Failed to get shares by post id: ${(error as Error).message}`, {
         cause: error,

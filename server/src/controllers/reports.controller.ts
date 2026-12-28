@@ -10,9 +10,8 @@ import { TargetType, ReportStatus } from '../types/report.js';
 type ModerationAction = 'report.dismiss' | 'report.resolve';
 type ModerationStatus = 'dismissed' | 'resolved';
 
-// If model returns null (report not pending), rolls back and opens a separate connection via
-// getById() to distinguish 404 (not found) from 409 (already handled). This second connection is
-// self-managed by the model's `pool.query`.
+// The lookup that tells a missing report from one already handled runs on the connection the handler still
+// holds, after the rollback, so a handler never holds one connection while waiting for a second.
 const handleModerationAction = (
   action: ModerationAction,
   status: ModerationStatus,
@@ -43,7 +42,7 @@ const handleModerationAction = (
 
         if (!report) {
           await connection.query('ROLLBACK');
-          const existing = await report_model.getById(id);
+          const existing = await report_model.getById(id, connection);
           if (!existing) {
             return next(new AppError('Report not found', 404));
           }

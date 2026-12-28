@@ -95,15 +95,22 @@ class ReportModel {
     return result.rows[0];
   }
 
-  async getById(reportId: string): Promise<TReport | null> {
-    const sql = `
-      SELECT report_id, reporter_id, target_type, target_id, reason, description,
-             status, resolved_by, resolution_note, created_at, updated_at, resolved_at
-      FROM reports
-      WHERE report_id = $1
-    `;
-    const result: QueryResult<TReport> = await pool.query(sql, [reportId]);
-    return result.rows[0] ?? null;
+  /** Joins `externalClient` when provided. */
+  async getById(reportId: string, externalClient?: PoolClient): Promise<TReport | null> {
+    const connection = externalClient ?? (await pool.connect());
+    const ownsConnection = !externalClient;
+    try {
+      const sql = `
+        SELECT report_id, reporter_id, target_type, target_id, reason, description,
+               status, resolved_by, resolution_note, created_at, updated_at, resolved_at
+        FROM reports
+        WHERE report_id = $1
+      `;
+      const result: QueryResult<TReport> = await connection.query(sql, [reportId]);
+      return result.rows[0] ?? null;
+    } finally {
+      if (ownsConnection) connection.release();
+    }
   }
 
   /** Runs COUNT and data queries with separate parameter arrays to avoid mutation issues. */

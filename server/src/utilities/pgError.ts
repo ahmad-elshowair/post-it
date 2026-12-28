@@ -17,6 +17,11 @@ const PG_CODE_MAP: Record<string, PgCodeMapping> = {
   '08006': { httpStatus: 503, userMessage: 'Service temporarily unavailable', retryable: false },
   '57014': { httpStatus: 503, userMessage: 'Request timed out', retryable: false },
   '53300': { httpStatus: 503, userMessage: 'Service temporarily unavailable', retryable: false },
+  POOL_TIMEOUT: {
+    httpStatus: 503,
+    userMessage: 'Service temporarily unavailable',
+    retryable: true,
+  },
 };
 
 const DEFAULT_MAPPING: PgCodeMapping = {
@@ -26,6 +31,12 @@ const DEFAULT_MAPPING: PgCodeMapping = {
 };
 
 const PG_CODE_PATTERN = /^[0-9A-Z]{5}$/;
+
+// pg-pool reports a checkout that timed out as a plain Error without a code, so its message is the only mark.
+const POOL_TIMEOUT_MESSAGES = [
+  'timeout exceeded when trying to connect',
+  'Connection terminated due to connection timeout',
+];
 
 // ───── CLASSIFIER ──────────────────────────────
 
@@ -50,6 +61,19 @@ function findPgError(error: Error): Error & { code?: string } {
   return error as Error & { code?: string };
 }
 
+function isPoolTimeout(error: Error): boolean {
+  let current: unknown = error;
+  let depth = 0;
+  while (current instanceof Error && depth < 5) {
+    if (POOL_TIMEOUT_MESSAGES.includes(current.message)) {
+      return true;
+    }
+    current = current.cause;
+    depth++;
+  }
+  return false;
+}
+
 /**
  * Classify a PostgreSQL error into a structured HTTP response shape.
  * Extracts PG error metadata (constraint, table, schema, detail, column)
@@ -58,7 +82,11 @@ function findPgError(error: Error): Error & { code?: string } {
  */
 export function classifyPgError(error: Error): PgClassifiedError {
   const pgError = findPgError(error);
-  const pgCode = pgError.code || 'UNKNOWN';
+  // The message is read only when the chain holds no code.
+  const pgCode =
+    PG_CODE_PATTERN.test(pgError.code ?? '') || !isPoolTimeout(error)
+      ? pgError.code || 'UNKNOWN'
+      : 'POOL_TIMEOUT';
   const mapping = PG_CODE_MAP[pgCode] || DEFAULT_MAPPING;
 
   const pgDetail: PgErrorDetail = {

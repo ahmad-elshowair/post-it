@@ -1,6 +1,7 @@
 import { PoolClient, QueryResult } from 'pg';
 import pool from '../database/pool.js';
 import { Like, TUsersLike } from '../types/like.js';
+import { AppError } from '../utilities/appError.js';
 
 class LikeModel {
   private validateRequiredFields(fields: Record<string, unknown>, fieldsNames: string[]): void {
@@ -12,7 +13,7 @@ class LikeModel {
 
   /**
    * Toggles like status in a transaction; `posts.number_of_likes` is kept by the triggers on `likes`.
-   * @throws if the post does not exist or required fields are missing
+   * @throws AppError (404) if the post does not exist; an Error if required fields are missing
    */
   async like(like: Like): Promise<{ message: string; action: 'liked' | 'unliked' }> {
     this.validateRequiredFields(like, ['post_id', 'user_id']);
@@ -30,7 +31,7 @@ class LikeModel {
       const postCheck: QueryResult = await connection.query(postCheckSql, [like.post_id]);
 
       if (postCheck.rowCount === 0) {
-        throw new Error('Post not found');
+        throw new AppError('Post not found', 404);
       }
 
       const likeStatusSql = `
@@ -70,6 +71,9 @@ class LikeModel {
       return { message, action };
     } catch (error) {
       await connection.query('ROLLBACK');
+      if (error instanceof AppError) {
+        throw error;
+      }
       console.error('[LIKE MODEL] like error', error);
       throw new Error(`Like operation failed: ${(error as Error).message}`, { cause: error });
     } finally {

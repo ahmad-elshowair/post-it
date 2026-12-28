@@ -10,7 +10,8 @@ import { bookmark_model } from './factory.js';
 
 /**
  * @route POST /api/bookmarks/:post_id
- * @returns 200 with bookmark record or unbookmark confirmation, or 401 if unauthenticated
+ * @returns 200 with bookmark record or unbookmark confirmation, 401 if unauthenticated, 404 if no post has
+ *   that ID
  */
 const toggle = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -49,9 +50,6 @@ const toggle = async (req: ICustomRequest, res: Response, next: NextFunction) =>
       200,
     );
   } catch (error) {
-    if ((error as Error).message === 'Post not found') {
-      return sendResponse.error(res, 'Post not found', 404);
-    }
     console.error('[bookmarksController] toggle error :', error);
     next(error);
   }

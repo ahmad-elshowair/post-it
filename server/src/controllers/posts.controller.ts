@@ -46,19 +46,12 @@ const update = async (req: ICustomRequest, res: Response, next: NextFunction) =>
     const post_id = req.params.post_id;
     const post = req.body;
 
-    try {
-      const existingPost = await post_model.fetchPostById(post_id);
-      if (existingPost.user_id !== user_id) {
-        return sendResponse.error(res, 'YOU ARE NOT AUTHORIZED TO UPDATE THIS POST!', 403);
-      }
-      const updatedPost = await post_model.update(req.params.post_id, post);
-      return sendResponse.success<Post>(res, updatedPost);
-    } catch (error) {
-      if ((error as Error).message.includes('not found')) {
-        return sendResponse.error(res, 'POST NOT FOUND', 404);
-      }
-      throw error;
+    const existingPost = await post_model.fetchPostById(post_id);
+    if (existingPost.user_id !== user_id) {
+      return sendResponse.error(res, 'YOU ARE NOT AUTHORIZED TO UPDATE THIS POST!', 403);
     }
+    const updatedPost = await post_model.update(req.params.post_id, post);
+    return sendResponse.success<Post>(res, updatedPost);
   } catch (error) {
     console.error('[postController] update error :', error);
 
@@ -81,15 +74,8 @@ const getPostById = async (req: ICustomRequest, res: Response, next: NextFunctio
     const post_id = req.params.post_id;
     const userId = req.user?.id;
 
-    try {
-      const post = await post_model.fetchPostById(post_id, userId);
-      return sendResponse.success<IFeedPost>(res, post);
-    } catch (error) {
-      if ((error as Error).message.includes('not found')) {
-        return sendResponse.error(res, 'POST NOT FOUND', 404);
-      }
-      throw error;
-    }
+    const post = await post_model.fetchPostById(post_id, userId);
+    return sendResponse.success<IFeedPost>(res, post);
   } catch (error) {
     console.error('[postController] getPostById error :', error);
     next(error);
@@ -133,21 +119,14 @@ const deletePost = async (req: ICustomRequest, res: Response, next: NextFunction
       return sendResponse.error(res, 'AUTHENTICATION REQUIRED', 401);
     }
     const post_id = req.params.post_id;
-    try {
-      const post = await post_model.fetchPostById(post_id);
-      if (post.user_id !== user_id) {
-        return sendResponse.error(res, 'YOU ARE NOT AUTHORIZED TO DELETE THIS POST!', 403);
-      }
-      const result = await post_model.delete(post_id);
-      return sendResponse.success<{ message: string }>(res, result);
-    } catch (error) {
-      if ((error as Error).message.includes('not found')) {
-        return sendResponse.error(res, 'POST NOT FOUND', 404);
-      }
-      throw error;
+    const post = await post_model.fetchPostById(post_id);
+    if (post.user_id !== user_id) {
+      return sendResponse.error(res, 'YOU ARE NOT AUTHORIZED TO DELETE THIS POST!', 403);
     }
+    const result = await post_model.delete(post_id);
+    return sendResponse.success<{ message: string }>(res, result);
   } catch (error) {
-    console.error('[postController] deletePost error:', error);
+    console.error('[postController] deletePost error :', error);
     next(error);
   }
 };

@@ -161,4 +161,46 @@ describe('classifyPgError', () => {
       column: 'original_post_id',
     });
   });
+
+  it.each([
+    'timeout exceeded when trying to connect',
+    'Connection terminated due to connection timeout',
+  ])(
+    'classifies a pool checkout that timed out (%s) as a retryable 503, bare and wrapped',
+    (message) => {
+      const expected = {
+        httpStatus: 503,
+        userMessage: 'Service temporarily unavailable',
+        pgCode: 'POOL_TIMEOUT',
+        pgDetail: { constraint: null, table: null, schema: null, detail: null, column: null },
+        retryable: true,
+      };
+
+      expect(classifyPgError(new Error(message))).toEqual(expected);
+      expect(classifyPgError(new Error('index model', { cause: new Error(message) }))).toEqual(
+        expected,
+      );
+    },
+  );
+
+  it('keeps an SQLSTATE found in the chain ahead of a pool timeout message', () => {
+    const wrapped = new Error('timeout exceeded when trying to connect', {
+      cause: makePgError('40P01'),
+    });
+
+    expect(classifyPgError(wrapped)).toMatchObject({ httpStatus: 503, pgCode: '40P01' });
+  });
+
+  it('leaves a timeout of another kind UNKNOWN, bare and wrapped', () => {
+    const expected = { httpStatus: 500, pgCode: 'UNKNOWN' };
+
+    expect(classifyPgError(new Error('Request timed out'))).toMatchObject(expected);
+    expect(
+      classifyPgError(
+        new Error('Failed to list posts: upstream timed out', {
+          cause: new Error('upstream timed out'),
+        }),
+      ),
+    ).toMatchObject(expected);
+  });
 });

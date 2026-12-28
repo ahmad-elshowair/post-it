@@ -62,7 +62,7 @@ The global setup prints one block and the run exits non-zero before any test is 
 
 ```text
 DATABASE_URL is set (in the shell, or in server/.env).
-db-migrate gives it priority over database.json and would migrate that database instead of TEST_PG_DATABASE.
+db-migrate gives it priority over database.json and would migrate that database instead of the one database.json names.
 Unset it and run the command again.
 ```
 

@@ -11,6 +11,12 @@ type TDatabaseVariable = 'PORT' | 'HOST' | 'USER' | 'PASSWORD' | 'DATABASE';
 const databaseVariable = (name: TDatabaseVariable): string | undefined =>
   process.env[`${process.env.NODE_ENV === 'test' ? 'TEST_PG' : 'PG'}_${name}`];
 
+/** A value that is unset, malformed, fractional, zero or negative leaves the setting at `fallback`. */
+const parsePositiveInt = (raw: string | undefined, fallback: number): number => {
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+};
+
 export default {
   // ───── SERVER CONFIGURATION ──────────────────────────────
   port: Number(process.env.PORT),
@@ -25,9 +31,9 @@ export default {
   pg_user: databaseVariable('USER'),
   pg_password: databaseVariable('PASSWORD'),
   pg_database: databaseVariable('DATABASE'),
-  db_pool_max: Number(process.env.DB_POOL_MAX || 20),
-  db_connection_timeout_ms: Number(process.env.DB_CONNECTION_TIMEOUT_MS || 5000),
-  db_idle_timeout_ms: Number(process.env.DB_IDLE_TIMEOUT_MS || 30000),
+  db_pool_max: parsePositiveInt(process.env.DB_POOL_MAX, 20),
+  db_connection_timeout_ms: parsePositiveInt(process.env.DB_CONNECTION_TIMEOUT_MS, 5000),
+  db_idle_timeout_ms: parsePositiveInt(process.env.DB_IDLE_TIMEOUT_MS, 30000),
 
   // ───── AUTHENTICATION SECURITY SETTINGS ──────────────────────────────
   jwt_access_secret: String(process.env.JWT_ACCESS_SECRET),

@@ -7,6 +7,13 @@ import type { TApiClient } from './types.js';
 
 // ───── API TEST CLIENT ──────────────────────────────
 
+/** The standard error envelope: `success: false`, the status and the message, and nothing else. */
+export const standardError = (status: number, message: string): Record<string, unknown> => ({
+  success: false,
+  status,
+  message,
+});
+
 /**
  * Without `userId` a request carries no credentials. With it, every request carries a minted Bearer token and
  * the `x-fingerprint` that token was minted with, and a mutating one also carries the `__Secure-csrf_token`

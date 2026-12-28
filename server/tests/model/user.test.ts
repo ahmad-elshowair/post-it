@@ -8,13 +8,12 @@ import { validationMiddleware } from '../../src/middlewares/validation.js';
 import { registerValidation } from '../../src/middlewares/validations/userAuth.js';
 import UserModel from '../../src/models/user.js';
 import { queryOne, useTestDatabase } from '../helpers/db.js';
-import { createUser } from '../helpers/fixtures.js';
+import { TEST_PASSWORD, createUser } from '../helpers/fixtures.js';
 import { AppError } from '../../src/utilities/appError.js';
 
 useTestDatabase();
 
 const model = new UserModel();
-const TEST_PASSWORD = 'TestPassword123!';
 
 // ───── PROBES ──────────────────────────────
 

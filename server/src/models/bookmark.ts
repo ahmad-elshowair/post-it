@@ -1,6 +1,7 @@
 import { PoolClient, QueryResult } from 'pg';
 import pool from '../database/pool.js';
 import { TBookmark } from '../types/bookmark.js';
+import { AppError } from '../utilities/appError.js';
 
 class BookmarkModel {
   private validateRequiredFields(fields: Record<string, unknown>, fieldsNames: string[]): void {
@@ -13,7 +14,7 @@ class BookmarkModel {
   /**
    * Creates or removes a bookmark in a transaction; `posts.number_of_bookmarks` is kept by the triggers on
    * `bookmarks`.
-   * @throws if the post does not exist or required fields are missing
+   * @throws AppError (404) if the post does not exist; an Error if required fields are missing
    */
   async toggle(
     userId: string,
@@ -43,7 +44,7 @@ class BookmarkModel {
       const postCheck: QueryResult = await connection.query(postCheckSql, [postId]);
 
       if (postCheck.rowCount === 0) {
-        throw new Error('Post not found');
+        throw new AppError('Post not found', 404);
       }
 
       const bookmarkStatusSql = `
@@ -94,6 +95,9 @@ class BookmarkModel {
       }
     } catch (error) {
       await connection.query('ROLLBACK');
+      if (error instanceof AppError) {
+        throw error;
+      }
       console.error('[BOOKMARK MODEL] toggle error', error);
       throw new Error(`Bookmark toggle failed: ${(error as Error).message}`, { cause: error });
     } finally {
@@ -115,7 +119,6 @@ class BookmarkModel {
 
     const connection: PoolClient = await pool.connect();
     try {
-      await connection.query('BEGIN');
       const params: (string | number)[] = [userId];
 
       let sql = `
@@ -159,10 +162,8 @@ class BookmarkModel {
 
       const result: QueryResult<TBookmark> = await connection.query(sql, params);
 
-      await connection.query('COMMIT');
       return direction === 'previous' ? result.rows.reverse() : result.rows;
     } catch (error) {
-      await connection.query('ROLLBACK');
       console.error('[BOOKMARK MODEL] getUserBookmarks error', error);
       throw new Error(`Failed to get user bookmarks: ${(error as Error).message}`, {
         cause: error,
