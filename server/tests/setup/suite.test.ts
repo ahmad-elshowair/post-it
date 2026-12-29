@@ -509,7 +509,14 @@ describe('the measured sets', () => {
 
     expect(entries).toHaveLength(MEASURED_SETS.length);
 
-    for (const entry of entries) {
+    for (const [index, entry] of entries.entries()) {
+      const set = MEASURED_SETS[index];
+      const expected = set.perMetric ?? {
+        statements: set.threshold,
+        branches: set.threshold,
+        functions: set.threshold,
+        lines: set.threshold,
+      };
       expect(Object.keys(entry).sort()).toEqual([
         'branches',
         'functions',
@@ -518,12 +525,12 @@ describe('the measured sets', () => {
         'statements',
       ]);
       expect(entry.perFile).toBe(true);
-      expect([entry.functions, entry.branches, entry.lines]).toEqual([
-        entry.statements,
-        entry.statements,
-        entry.statements,
-      ]);
-      expect(MEASURED_SETS.map((set) => set.threshold)).toContain(entry.statements);
+      expect({
+        statements: entry.statements,
+        branches: entry.branches,
+        functions: entry.functions,
+        lines: entry.lines,
+      }).toEqual(expected);
     }
   });
 });

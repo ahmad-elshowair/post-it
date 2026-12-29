@@ -16,12 +16,20 @@ export type TPreflightProblem = {
   fixCommand: string;
 };
 
-export type TCoverageLayer = 'utilities' | 'models' | 'controllers';
+export type TCoverageLayer = 'utilities' | 'models' | 'controllers' | 'middlewares' | 'routes';
+
+export type TMetricThresholds = {
+  statements: number;
+  branches: number;
+  functions: number;
+  lines: number;
+};
 
 export type TMeasuredSet = {
   layer: TCoverageLayer;
   files: readonly string[];
   threshold: number;
+  perMetric?: TMetricThresholds;
 };
 
 export type TResetTarget = Pick<Pool, 'query'> & {

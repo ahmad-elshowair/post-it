@@ -2,7 +2,7 @@
 
 **Phase**: 1 (Design) | **Date**: 2026-06-15 | **Spec**: [spec.md](./spec.md)
 
-All endpoints are mounted under `/api/shares` (`routes.use('/shares', shares)` in `routes/index.ts`; the `/api` prefix is applied at `server/src/index.ts:103`). All require `authorize_user` (authenticated). `POST` uses the shared `contentCreationLimiter` + `idempotency` middleware. Responses use the project's standardized envelope via `sendResponse`.
+All endpoints are mounted under `/api/shares` (`routes.use('/shares', shares)` in `routes/index.ts`; the `/api` prefix is applied at `server/src/app.ts:100`). All require `authorize_user` (authenticated). `POST` uses the shared `contentCreationLimiter` + `idempotency` middleware. Responses use the project's standardized envelope via `sendResponse`.
 
 ---
 
@@ -80,7 +80,7 @@ Paginated list of users who shared a post, most-recent-first.
 
 ## `GET /api/shares/is-shared/:post_id` — check share status
 
-Whether the authenticated user has shared a given post. For single-post views (feeds use the inlined `isShared` field — FR-021).
+Whether the authenticated user has shared a given post. For single-post views (feeds use the inlined `is_shared` field — FR-021).
 
 **Auth**: required · **Middleware**: `authorize_user`, `validateShare`, `validationMiddleware`
 
