@@ -1,13 +1,36 @@
 import { fileTypeFromBuffer } from 'file-type';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import config from '../configs/config.js';
 
-type TValidatedImageExt = 'jpg' | 'png' | 'webp';
+type TValidatedImageExt = 'jpg' | 'png' | 'webp' | 'gif';
 
 const MIME_TO_EXT: Record<string, TValidatedImageExt> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
+  'image/gif': 'gif',
 };
+
+const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+// The multipart parser strips a real path from a file name before the route sees it. The check does not rely
+// on that, so a parser set to keep paths cannot carry one past it.
+const UNSAFE_FILENAME_PART = /[\\/]|\.\.|%2e%2e|%2f|%5c|\0/i;
+
+/**
+ * @returns `true` when `originalName` carries no path character and no URL-encoded traversal sequence
+ */
+export const validateOriginalFilename = (originalName: string): boolean =>
+  !UNSAFE_FILENAME_PART.test(originalName);
+
+/**
+ * The folder uploads are written to and served from: `UPLOAD_STORAGE_DIR` when the process sets it, else the
+ * configured default. The variable is read on every call, so a run can name its folder after the modules
+ * loaded, and a relative value is resolved against the server root, wherever the process was started from.
+ */
+export const resolveUploadStorageRoot = (): string =>
+  path.resolve(SERVER_ROOT, process.env.UPLOAD_STORAGE_DIR || config.upload_storage_dir);
 
 /**
  * Verify a buffer's actual magic bytes against `allowedMimes` (ignoring client
@@ -35,9 +58,9 @@ export const validateFileMime = async (
 };
 
 /**
- * Detect an image's MIME type from magic bytes and map it to a canonical extension
- * (`jpg`, `png`, or `webp`) so stored filenames never trust client-provided extensions.
- * Fails closed to `null` on detection failure, disallowed MIME, or unmapped extension.
+ * Detect an image's MIME type from magic bytes and map it to a canonical extension (`jpg`, `png`, `webp` or
+ * `gif`) so stored filenames never trust client-provided extensions. Which of them a caller admits is its
+ * `allowedMimes`. Fails closed to `null` on detection failure or disallowed MIME.
  *
  * @returns Validated MIME type and canonical extension, or `null` if rejected
  */

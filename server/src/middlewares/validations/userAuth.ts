@@ -2,34 +2,34 @@ import { ValidationChain, check } from 'express-validator';
 import { QueryResult } from 'pg';
 import { user_model } from '../../controllers/factory.js';
 import db from '../../database/pool.js';
-import passwords from '../../utilities/passwords.js';
 
 export const checkLength = (field: string, min: number, message: string): ValidationChain =>
   check(field).isLength({ min }).withMessage(message);
 
-const checkUserNameLength: ValidationChain = checkLength(
-  'user_name',
-  6,
-  'USERNAME MUST BE AT LEAST 6 CHARACTERS LONG !',
-)
+// Trimmed first, so that a length rule holds for the name that is stored and not for the space around it.
+const checkUserNameLength: ValidationChain = check('user_name')
   .trim()
-  .escape();
+  .isLength({ min: 6 })
+  .withMessage('USERNAME MUST BE AT LEAST 6 CHARACTERS LONG !')
+  .isLength({ max: 30 })
+  .withMessage('USERNAME MUST BE AT MOST 30 CHARACTERS LONG !')
+  // The profile route reads a user name back under this alphabet; a name outside it could never be reached.
+  .matches(/^[a-zA-Z0-9_-]+$/)
+  .withMessage('USERNAME MUST USE LETTERS, DIGITS, AN UNDERSCORE OR A HYPHEN ONLY !');
 
-const checkFirstNameLength: ValidationChain = checkLength(
-  'first_name',
-  3,
-  'THE FIRST NAME MUST BE AT LEAST 3 CHARACTERS!',
-)
+const checkFirstNameLength: ValidationChain = check('first_name')
   .trim()
-  .escape();
+  .isLength({ min: 3 })
+  .withMessage('THE FIRST NAME MUST BE AT LEAST 3 CHARACTERS!')
+  .isLength({ max: 50 })
+  .withMessage('THE FIRST NAME MUST BE AT MOST 50 CHARACTERS!');
 
-const checkLastNameLength: ValidationChain = checkLength(
-  'last_name',
-  3,
-  'THE LAST NAME MUST BE AT LEAST 3 CHARACTERS!',
-)
+const checkLastNameLength: ValidationChain = check('last_name')
   .trim()
-  .escape();
+  .isLength({ min: 3 })
+  .withMessage('THE LAST NAME MUST BE AT LEAST 3 CHARACTERS!')
+  .isLength({ max: 50 })
+  .withMessage('THE LAST NAME MUST BE AT MOST 50 CHARACTERS!');
 
 const checkPasswordLength: ValidationChain = checkLength(
   'password',
@@ -37,36 +37,20 @@ const checkPasswordLength: ValidationChain = checkLength(
   'PASSWORD MUST BE AT LEAST 6 CHARACTERS LONG !',
 );
 
+// The same maximum the profile update sets on a new password: two paths that set one credential agree.
+// Registration only: an account that set a longer password before this rule must still log in.
+const checkPasswordLengthOnRegistration: ValidationChain = checkLength(
+  'password',
+  6,
+  'PASSWORD MUST BE AT LEAST 6 CHARACTERS LONG !',
+)
+  .isLength({ max: 64 })
+  .withMessage('PASSWORD MUST BE AT MOST 64 CHARACTERS LONG !');
+
 const checkIsEmail: ValidationChain = check('email')
   .isEmail()
   .withMessage("Invalid email format! Example: 'example@domain-name.com'")
   .normalizeEmail();
-
-const checkPassword: ValidationChain = check('password').custom(
-  async (password: string, { req }) => {
-    const connection = await db.connect();
-    try {
-      await connection.query('BEGIN');
-      const result: QueryResult<{ password: string }> = await connection.query(
-        'SELECT password FROM users WHERE email = $1',
-        [req.body.email],
-      );
-      const user = result.rows[0];
-
-      if (user && !passwords.checkPassword(password, user.password)) {
-        throw new Error('INCORRECT PASSWORD !');
-      }
-      await connection.query('COMMIT');
-    } catch (error) {
-      await connection.query('ROLLBACK');
-      if (error instanceof Error && error.message !== ' EMAIL DOES NOT EXIST !') {
-        throw new Error(`Check Password: ${(error as Error).message}!`, { cause: error });
-      }
-    } finally {
-      connection.release();
-    }
-  },
-);
 
 const checkUserNameExists: ValidationChain = check('user_name').custom(
   async (user_name: string) => {
@@ -83,46 +67,33 @@ const checkUserNameExists: ValidationChain = check('user_name').custom(
   },
 );
 
-const isEmailExist = (context: 'register' | 'login'): ValidationChain =>
-  check('email').custom(async (email: string, { req }) => {
-    const connection = await db.connect();
-    try {
-      await connection.query('BEGIN');
-      const result: QueryResult<{ email: string }> = await connection.query(
-        'SELECT email FROM users WHERE email=$1',
-        [email],
-      );
-      const user = result.rows[0];
+const isEmailExist: ValidationChain = check('email').custom(async (email: string) => {
+  const connection = await db.connect();
+  try {
+    await connection.query('BEGIN');
+    const result: QueryResult<{ email: string }> = await connection.query(
+      'SELECT email FROM users WHERE email=$1',
+      [email],
+    );
 
-      if (context === 'login' && !user) {
-        throw new Error(`EMAIL DOES NOT EXIST !`);
-      }
-
-      if (context === 'register' && user) {
-        throw new Error(`EMAIL ALREADY EXISTS !`);
-      }
-
-      req.user = user;
-      await connection.query('COMMIT');
-    } catch (error) {
-      await connection.query('ROLLBACK');
-      throw new Error(`${(error as Error).message}`, { cause: error });
-    } finally {
-      connection.release();
+    if (result.rows[0]) {
+      throw new Error(`EMAIL ALREADY EXISTS !`);
     }
-  });
+    await connection.query('COMMIT');
+  } catch (error) {
+    await connection.query('ROLLBACK');
+    throw new Error(`${(error as Error).message}`, { cause: error });
+  } finally {
+    connection.release();
+  }
+});
 export const registerValidation = [
   checkIsEmail,
-  checkPasswordLength,
+  checkPasswordLengthOnRegistration,
   checkUserNameLength,
   checkFirstNameLength,
   checkLastNameLength,
-  isEmailExist('register'),
+  isEmailExist,
   checkUserNameExists,
 ];
-export const loginValidation = [
-  checkIsEmail,
-  checkPasswordLength,
-  isEmailExist('login'),
-  checkPassword,
-];
+export const loginValidation = [checkIsEmail, checkPasswordLength];

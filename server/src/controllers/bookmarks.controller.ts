@@ -4,21 +4,19 @@ import { IPaginatedResult } from '../interfaces/IPagination.js';
 import { TBookmark } from '../types/bookmark.js';
 import { createPaginationResult, getCursorPaginationOptions } from '../utilities/pagination.js';
 import { sendResponse } from '../utilities/response.js';
+import { authenticatedUserId } from '../utilities/auth-helpers.js';
 import { bookmark_model } from './factory.js';
 
 // ───── BOOKMARK TOGGLE ──────────────────────────────
 
 /**
  * @route POST /api/bookmarks/:post_id
- * @returns 200 with bookmark record or unbookmark confirmation, or 401 if unauthenticated
+ * @returns 200 with bookmark record or unbookmark confirmation, 401 if unauthenticated, 404 if no post has
+ *   that ID
  */
 const toggle = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
-
+    const user_id = authenticatedUserId(req);
     const post_id = req.params.post_id;
 
     const result = await bookmark_model.toggle(user_id, post_id);
@@ -49,9 +47,6 @@ const toggle = async (req: ICustomRequest, res: Response, next: NextFunction) =>
       200,
     );
   } catch (error) {
-    if ((error as Error).message === 'Post not found') {
-      return sendResponse.error(res, 'Post not found', 404);
-    }
     console.error('[bookmarksController] toggle error :', error);
     next(error);
   }
@@ -66,11 +61,7 @@ const toggle = async (req: ICustomRequest, res: Response, next: NextFunction) =>
  */
 const getBookmarks = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
-
+    const user_id = authenticatedUserId(req);
     const options = getCursorPaginationOptions(req);
     options.originalLimit = Math.min(options.originalLimit, 50);
     options.limit = options.originalLimit + 1;
@@ -82,7 +73,12 @@ const getBookmarks = async (req: ICustomRequest, res: Response, next: NextFuncti
       options.direction,
     );
 
-    const result = createPaginationResult(bookmarks, options, 'bookmark_id');
+    const result = createPaginationResult(
+      bookmarks,
+      options,
+      'bookmark_id',
+      options.direction === 'previous',
+    );
 
     return sendResponse.success<IPaginatedResult<TBookmark>>(res, result, 200);
   } catch (error) {
@@ -98,11 +94,7 @@ const getBookmarks = async (req: ICustomRequest, res: Response, next: NextFuncti
  */
 const checkBookmark = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
-
+    const user_id = authenticatedUserId(req);
     const post_id = req.params.post_id;
 
     const result = await bookmark_model.isBookmarked(user_id, post_id);

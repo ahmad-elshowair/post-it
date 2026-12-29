@@ -295,6 +295,70 @@ describe('GET /api/shares/post/:post_id and GET /api/shares/is-shared/:post_id',
     expect(page2.body.data.map((row: { share_id: string }) => row.share_id)).toEqual([s1.share_id]);
   });
 
+  it('pages sharers backward with probeAtStart so the cursor-adjacent row is not dropped', async () => {
+    const [author, ...sharers] = await createUsers(5);
+    const post = await createPost({ user_id: author.user_id });
+    const shares = [];
+    for (let i = 0; i < 4; i++) {
+      shares.push(
+        await createShare({
+          user_id: sharers[i].user_id,
+          original_post_id: post.post_id,
+          created_at: at(i + 1),
+        }),
+      );
+    }
+    const [s1, s2, s3, s4] = shares;
+
+    const prev = await apiClient(app, author.user_id).get(
+      `/api/shares/post/${post.post_id}?limit=2&cursor=${s1.share_id}&direction=previous`,
+    );
+
+    expect(prev.status).toBe(200);
+    expect(prev.body.pagination.hasMore).toBe(true);
+    expect(prev.body.data.map((row: { share_id: string }) => row.share_id)).toEqual([
+      s3.share_id,
+      s2.share_id,
+    ]);
+    expect(prev.body.pagination.previousCursor).toBe(s3.share_id);
+    expect(prev.body.pagination.nextCursor).toBe(s2.share_id);
+    expect(s4.share_id).toBeTruthy();
+  });
+
+  it.each([
+    { label: 'malformed cursor', cursor: 'not-a-uuid' },
+    { label: 'unknown cursor', cursor: randomUUID() },
+  ])('returns 400 for a $label on GET /api/shares/post/:post_id', async ({ cursor }) => {
+    const author = await createUser();
+    const post = await createPost({ user_id: author.user_id });
+
+    const response = await apiClient(app, author.user_id).get(
+      `/api/shares/post/${post.post_id}?cursor=${cursor}`,
+    );
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      success: false,
+      status: 400,
+      message: 'Invalid pagination cursor',
+    });
+  });
+
+  it('returns 400 from paginationValidator when limit exceeds 50', async () => {
+    const author = await createUser();
+    const post = await createPost({ user_id: author.user_id });
+
+    const response = await apiClient(app, author.user_id).get(
+      `/api/shares/post/${post.post_id}?limit=51`,
+    );
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      success: false,
+      message: 'validation error',
+    });
+  });
+
   it('returns { isShared: boolean } for the authenticated user', async () => {
     const [author, sharer] = await createUsers(2);
     const post = await createPost({ user_id: author.user_id });

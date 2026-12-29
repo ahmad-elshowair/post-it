@@ -11,6 +11,12 @@ type TDatabaseVariable = 'PORT' | 'HOST' | 'USER' | 'PASSWORD' | 'DATABASE';
 const databaseVariable = (name: TDatabaseVariable): string | undefined =>
   process.env[`${process.env.NODE_ENV === 'test' ? 'TEST_PG' : 'PG'}_${name}`];
 
+/** A value that is unset, malformed, fractional, zero or negative leaves the setting at `fallback`. */
+const parsePositiveInt = (raw: string | undefined, fallback: number): number => {
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+};
+
 export default {
   // ───── SERVER CONFIGURATION ──────────────────────────────
   port: Number(process.env.PORT),
@@ -25,9 +31,9 @@ export default {
   pg_user: databaseVariable('USER'),
   pg_password: databaseVariable('PASSWORD'),
   pg_database: databaseVariable('DATABASE'),
-  db_pool_max: Number(process.env.DB_POOL_MAX || 20),
-  db_connection_timeout_ms: Number(process.env.DB_CONNECTION_TIMEOUT_MS || 5000),
-  db_idle_timeout_ms: Number(process.env.DB_IDLE_TIMEOUT_MS || 30000),
+  db_pool_max: parsePositiveInt(process.env.DB_POOL_MAX, 20),
+  db_connection_timeout_ms: parsePositiveInt(process.env.DB_CONNECTION_TIMEOUT_MS, 5000),
+  db_idle_timeout_ms: parsePositiveInt(process.env.DB_IDLE_TIMEOUT_MS, 30000),
 
   // ───── AUTHENTICATION SECURITY SETTINGS ──────────────────────────────
   jwt_access_secret: String(process.env.JWT_ACCESS_SECRET),
@@ -71,10 +77,15 @@ export default {
   rate_limit_content_window_ms: Number(process.env.RATE_LIMIT_CONTENT_WINDOW_MS || 60000), // 1 minute
   rate_limit_content_max_requests: Number(process.env.RATE_LIMIT_CONTENT_MAX || 25), // 25 posts/comments per minute
 
+  // ───── UPLOAD LIMITING (ONE TIER OF ITS OWN, PER AUTHENTICATED USER) ──────────────────────────────
+  rate_limit_upload_window_ms: parsePositiveInt(process.env.RATE_LIMIT_UPLOAD_WINDOW_MS, 60000), // 1 minute
+  rate_limit_upload_max_requests: parsePositiveInt(process.env.RATE_LIMIT_UPLOAD_MAX, 10), // 10 uploads per minute
+
   // ───── FILE UPLOAD SETTINGS ──────────────────────────────
   upload_max_size_bytes: Number(process.env.UPLOAD_MAX_SIZE_BYTES || 5242880), // 5MB
   upload_allowed_mimes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
   upload_allowed_folders: ['posts', 'profiles', 'covers'],
+  upload_storage_dir: process.env.UPLOAD_STORAGE_DIR || 'public/images',
 
   // ───── TAG HASHTAG SETTINGS ──────────────────────────────
   tag_trending_window_hours: Number(process.env.TAG_TRENDING_WINDOW_HOURS || 24),

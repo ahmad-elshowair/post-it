@@ -91,50 +91,72 @@ All tests live under `server/tests/` and end in `.test.ts` (`*.spec.ts` files an
 
 Measured baselines live in `server/tests/helpers/coverageSets.ts`:
 
-- **Utilities (90% statements/branches/functions/lines):** `src/utilities/pagination.ts`, `extractHashtags.ts`, `pgError.ts`, `uploadValidation.ts`
+- **Utilities (90% statements/branches/functions/lines):** `src/utilities/pagination.ts`, `extractHashtags.ts`, `pgError.ts`, `uploadValidation.ts`, `messageCursor.ts`, `cursorValidation.ts`, `migrateGuard.ts`, `passwords.ts`
 - **Models (80% statements/branches/functions/lines):** `src/models/share.ts`, `like.ts`, `bookmark.ts`, `message.ts`
-- **Controllers (70% statements/branches/functions/lines):** `src/controllers/shares.controller.ts`, `message.controller.ts`
+- **Controllers (70% statements/branches/functions/lines):** `src/controllers/shares.controller.ts`, `message.controller.ts`, `auth.controller.ts`
+- **Middlewares (70% statements/branches/functions/lines):** `src/middlewares/auth.ts`, `auth/requirePermission.ts`, `validations/activityCursor.ts`, `validations/userAuth.ts`
+- **Routes (70% statements/branches/functions/lines):** `src/routes/apis/upload.routes.ts`
+
+### Promoted Files on Per-Metric Measured Floors (Spec 015)
+
+Per tech-lead review on 2026-12-29, the 19 newly promoted files below sit below their layer baseline and stay in `MEASURED_SETS` with per-metric floors (rounded down from measured percentages) so no file is excluded and every metric ratchets upward:
+
+| File | Stmts | Branch | Funcs | Lines | Floor (S/B/F/L) |
+|---|---:|---:|---:|---:|---|
+| `src/utilities/activityCursor.ts` | 100% | 86.66% | 100% | 100% | 100 / 86 / 100 / 100 |
+| `src/utilities/build-update-query.ts` | 94.73% | 83.33% | 100% | 94.73% | 94 / 83 / 100 / 94 |
+| `src/utilities/auth-helpers.ts` | 88.67% | 66.66% | 87.5% | 88.67% | 88 / 66 / 87 / 88 |
+| `src/models/auth.ts` | 83.72% | 77.77% | 100% | 85.71% | 83 / 77 / 100 / 85 |
+| `src/models/post.ts` | 83.11% | 72.83% | 100% | 83.11% | 83 / 72 / 100 / 83 |
+| `src/models/refreshToken.ts` | 72.85% | 87.5% | 85.71% | 71.87% | 72 / 87 / 85 / 71 |
+| `src/models/user.ts` | 63.19% | 63.49% | 72.72% | 61.87% | 63 / 63 / 72 / 61 |
+| `src/models/comments.ts` | 57.14% | 75% | 60% | 57.14% | 57 / 75 / 60 / 57 |
+| `src/models/role.ts` | 45.32% | 45.52% | 54.54% | 47.75% | 45 / 45 / 54 / 47 |
+| `src/models/tag.ts` | 32.09% | 33.33% | 63.63% | 29.87% | 32 / 33 / 63 / 29 |
+| `src/models/follow.ts` | 22.22% | 25% | 28.57% | 22.22% | 22 / 25 / 28 / 22 |
+| `src/controllers/posts.controller.ts` | 70.14% | 0% | 85.71% | 70.14% | 70 / 0 / 85 / 70 |
+| `src/controllers/roles.controller.ts` | 77.87% | 57.14% | 62.5% | 77.87% | 77 / 57 / 62 / 77 |
+| `src/controllers/bookmarks.controller.ts` | 65.51% | 0% | 66.66% | 65.51% | 65 / 0 / 66 / 65 |
+| `src/controllers/users.controller.ts` | 60% | 75% | 57.14% | 60% | 60 / 75 / 57 / 60 |
+| `src/controllers/likes.controller.ts` | 50% | 100% | 50% | 50% | 50 / 100 / 50 / 50 |
+| `src/controllers/comments.controller.ts` | 42.5% | 0% | 28.57% | 44.73% | 42 / 0 / 28 / 44 |
+| `src/middlewares/error.ts` | 94.11% | 53.84% | 100% | 94.11% | 94 / 53 / 100 / 94 |
+| `src/middlewares/rateLimiter.ts` | 40% | 20.83% | 21.05% | 51.28% | 40 / 20 / 21 / 51 |
 
 Ratchet rules:
 1. Coverage thresholds **only ever rise** once met.
 2. A file **never leaves** `MEASURED_SETS` to make `pnpm run test:coverage` pass.
 3. A file joins `MEASURED_SETS` when tests for its behavior are added.
-4. **Only the tech lead** may lower a threshold number, and only in a reviewed change that edits `specs/014-testing/spec.md` (`FR-037`) and `server/tests/helpers/coverageSets.ts` together while recording the measured ceiling.
+4. **Only the tech lead** may lower a threshold number, and only in a reviewed change that records the measured ceiling.
 
 ### Files Tested Without Thresholds
 
-These files have automated tests and appear in coverage output, intentionally excluded from `MEASURED_SETS` per `specs/014-testing/plan.md`:
+These files have automated tests and appear in coverage output, intentionally excluded from `MEASURED_SETS`:
 
 - `src/utilities/ssrfGuard.ts` (unit tests cover IP blocklist; live DNS/fetch paths stay behind test doubles)
-- `src/utilities/activityCursor.ts`
-- `src/utilities/messageCursor.ts`
 - `src/utilities/testDatabase.ts`
 
 ## Server Features Not Yet Covered (FR-044)
 
-The following implemented server features have no automated test suite yet (other files appear in the coverage report with their measured percentages and no threshold):
+The following implemented server features still lack dedicated full-layer suites (other files appear in the coverage report with their measured percentages and no threshold):
 
-- **Authentication:** registration, login, token refresh and rotation, logout
-- **User profiles:** profile update, account deletion endpoints, avatar and cover pictures
-- **Social graph & engagement HTTP/model layers:** follows and follower lists, comments
-- **Safety & governance:** reports and moderation, roles, permissions, and the audit log
-- **Discovery & tags:** full-text search, tags and trending
-- **Posts & upload endpoints:** post creation, update, deletion, single-post fetch; like and bookmark HTTP endpoints (models are tested; HTTP layer is not); general upload endpoint (`POST /api/upload`)
-- **Supporting middleware & services:** authentication internals, rate limiting (`NODE_ENV=test` disables limiters), permission cache, token helpers, live link-preview HTTP/DNS fetching beyond the IP blocklist
+- **Safety & governance:** reports and moderation HTTP endpoints, audit log
+- **Discovery & tags:** full-text search, tags and trending HTTP endpoints
+- **Supporting services:** permission cache, live link-preview HTTP/DNS fetching beyond the IP blocklist, rate limiting under load (`NODE_ENV=test` disables limiters; `uploadLimitHandler` is unit-tested)
 
 Under the constitution, any pull request changing one of these features adds or updates tests for the changed behavior and promotes the file into `MEASURED_SETS`.
 
-## Known Gaps & Follow-Ups Recorded by This Suite (FR-042, FR-043)
+## Resolved Gaps & Notes (Spec 015)
 
-These verified behaviors are recorded rather than fixed by spec `014-testing`:
+The items previously recorded by spec `014-testing` as open gaps were resolved and verified by spec `015-server-hardening`:
 
-- **Pin Test — Mixed timestamp types (`FR-043a`, `tests/model/timestamps.pin.test.ts`):** `posts.updated_at` is `timestamp` without time zone while `shares.created_at` is `timestamptz`. Converting the nine `timestamp` columns to `timestamptz` is deferred to a follow-up spec.
-- **Pin Test — Stale counts after user cascade delete (`FR-043b`, `tests/model/staleCounts.pin.test.ts`):** Hard-deleting a user cascades via `ON DELETE CASCADE`; only `shares` maintains counts via triggers, leaving likes, comments, bookmarks, follower/following counts, and tag counts stale on surviving records.
-- **Observed behavior `O1`:** Liking or bookmarking a post refreshes `posts.updated_at`, changing unified feed ordering.
-- **Observed behavior `O2`:** Older paginated lists (who-shared, bookmark list, likes list, global post list) filter on timestamp without a unique tie-breaker.
-- **Observed behavior `O3`:** Error bodies differ by producer (`auth.ts` returns `{ message, error }` without `success`, whereas other producers include `success`).
-- **Observed behavior `O4`:** Spec `011` `contracts/shares-api.md` contract drift (`is_shared` vs implemented `isShared`; snake-case vs camel-case pagination fields `hasMore`, `nextCursor`, `previousCursor`).
-- **Observed behavior `O5`:** Feed `activityCursor` retains millisecond precision (`toISOString()`), unlike the microsecond Direct Message cursor.
-- **Observed behavior `O6`:** `POST /api/upload` currently lacks authentication middleware (`upload.routes.ts`).
-- **Finding `N1` (`specs/014-testing/research.md` §17):** A Direct Message cursor whose `id` segment is not a UUID passes the cursor decoder and fails in PostgreSQL (`22P02`) with HTTP `500` on history and blocks (`src/models/message.ts`).
-- **Cold-pool observation (`T036`):** On cold pool initialization under heavy concurrent test bursts, the default `DB_CONNECTION_TIMEOUT_MS` (`5000` ms) leaves tight headroom (`src/database/pool.ts`).
+- **Mixed timestamp types (`FR-043a`):** All nine application columns converted to `TIMESTAMPTZ` and `pool.ts` pinned to `options: '-c TimeZone=UTC'` (`tests/model/timestamps.pin.test.ts`).
+- **Stale counts after cascade delete (`FR-043b`):** Ten `AFTER INSERT`/`AFTER DELETE` counter triggers installed with backfill, `SET NOT NULL`, and `CHECK >= 0` (`tests/model/staleCounts.pin.test.ts`).
+- **`O1`:** Liking or bookmarking a post no longer updates `posts.updated_at` or feed ordering.
+- **`O2`:** Paginated lists (who-shared, bookmarks, likes, global posts) use composite `(timestamp, id)` tie-breakers, `limit <= 50`, and `400` anchor validation.
+- **`O3`:** `auth.ts`, `requirePermission.ts`, and `auth-helpers.ts` include `success` on every response.
+- **`O4`:** `specs/011-shares-reposts/contracts/shares-api.md` updated to match live `is_shared` and `server/src/app.ts:100`.
+- **`O5`:** `activityCursor` preserves 6-digit PostgreSQL microseconds.
+- **`O6`:** `POST /api/upload` requires `authorizeUser` and `uploadLimiter`, rejects traversal `originalname`, isolates `UPLOAD_STORAGE_DIR`, writes UUIDv4 filenames with verified extensions (`.gif` included), and serves `/api/images` with `X-Content-Type-Options: nosniff` (`tests/api/upload.api.test.ts`).
+- **`N1`:** `messageCursor` rejects non-UUID and cross-format cursors with HTTP `400`.
+- **Cold-pool observation (`T036`):** `warmPool()` warms a connection at startup, redundant read-only transactions were removed, and `POOL_TIMEOUT` returns `503` with `Retry-After: 5`.

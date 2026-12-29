@@ -10,7 +10,7 @@ export const activityCursorValidator = [
         return true;
       }
       const decoded = decodeActivityCursor(value);
-      if (!decoded || Number.isNaN(new Date(decoded.at).getTime())) {
+      if (!decoded) {
         throw new Error('Invalid pagination cursor');
       }
       return true;

@@ -11,16 +11,20 @@ loadTestEnvironment();
 // Assigned again for every file: a file that failed to restore the zone cannot pass it to the next.
 process.env.TZ = 'UTC';
 
-const mediaDir = inject('mediaDir');
+const perRunFolder = (name: 'mediaDir' | 'uploadDir'): string => {
+  const folder = inject(name);
 
-if (typeof mediaDir !== 'string') {
-  throw new Error(
-    'The per-run media folder is missing. The global setup of tests/helpers/globalSetup.ts provides it.',
-  );
-}
+  if (typeof folder !== 'string') {
+    throw new Error(
+      `The per-run folder "${name}" is missing. The global setup of tests/helpers/globalSetup.ts provides it.`,
+    );
+  }
+  return folder;
+};
 
 // Assigned after .env.test was loaded, so an entry in that file cannot send a test's files elsewhere.
-process.env.DM_STORAGE_DIR = mediaDir;
+process.env.DM_STORAGE_DIR = perRunFolder('mediaDir');
+process.env.UPLOAD_STORAGE_DIR = perRunFolder('uploadDir');
 
 // Vitest hoists both calls above the imports. Each factory returns the fake module itself, never a copy:
 // a copy would hand every importer a value of `isRedisConnected` frozen at the time of the copy.

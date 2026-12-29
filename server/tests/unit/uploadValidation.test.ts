@@ -1,9 +1,14 @@
 import { fileTypeFromBuffer } from 'file-type';
-import { describe, expect, it, vi } from 'vitest';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import config from '../../src/configs/config.js';
 import {
   detectValidatedImageMime,
+  resolveUploadStorageRoot,
   validateFileMime,
   validateFolderName,
+  validateOriginalFilename,
 } from '../../src/utilities/uploadValidation.js';
 
 vi.mock('file-type', async (importOriginal) => {
@@ -30,6 +35,69 @@ const TINY_WEBP = Buffer.from(
   'base64',
 );
 const TINY_GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+
+describe('validateOriginalFilename', () => {
+  it.each(['photo.png', 'my photo (1).JPG', 'héllo.webp', 'photo%20one.png', 'a.b.c.gif'])(
+    'accepts %s, which carries no path',
+    (originalName) => {
+      expect(validateOriginalFilename(originalName)).toBe(true);
+    },
+  );
+
+  it.each([
+    { label: 'a parent directory', originalName: '../etc/passwd.png' },
+    { label: 'a parent directory on Windows', originalName: '..\\windows\\system.png' },
+    { label: 'a directory prefix', originalName: 'dir/photo.png' },
+    { label: 'a Windows directory prefix', originalName: 'dir\\photo.png' },
+    { label: 'a double dot inside the name', originalName: 'photo..png' },
+    { label: 'a NUL byte', originalName: 'photo\0.png' },
+    { label: 'an encoded parent directory', originalName: '%2e%2e%2fsecret.png' },
+    { label: 'an encoded slash', originalName: 'photo%2f.png' },
+    { label: 'an encoded backslash', originalName: 'photo%5c.png' },
+    { label: 'an encoded parent directory in uppercase', originalName: '%2E%2E%2FSECRET.png' },
+  ])('rejects $label', ({ originalName }) => {
+    expect(validateOriginalFilename(originalName)).toBe(false);
+  });
+});
+
+describe('resolveUploadStorageRoot', () => {
+  const SERVER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  // `config` reads the variable once, when it loads: a process that never set it is a module loaded without it.
+  it('is the folder in use before the variable existed, resolved against the server root', async () => {
+    vi.stubEnv('UPLOAD_STORAGE_DIR', undefined);
+    vi.resetModules();
+    const { resolveUploadStorageRoot: loadedWithoutTheVariable } =
+      await import('../../src/utilities/uploadValidation.js');
+
+    expect(loadedWithoutTheVariable()).toBe(path.join(SERVER_DIR, 'public/images'));
+  });
+
+  it('is the absolute folder the variable names', () => {
+    vi.stubEnv('UPLOAD_STORAGE_DIR', '/srv/post-it/uploads');
+
+    expect(resolveUploadStorageRoot()).toBe('/srv/post-it/uploads');
+  });
+
+  it('resolves a relative folder against the server root, not against the working directory', () => {
+    vi.stubEnv('UPLOAD_STORAGE_DIR', 'var/uploads/nested');
+
+    expect(resolveUploadStorageRoot()).toBe(path.join(SERVER_DIR, 'var/uploads/nested'));
+  });
+
+  it('reads the variable on every call, so a run can name its folder after the modules loaded', () => {
+    vi.stubEnv('UPLOAD_STORAGE_DIR', '/tmp/first');
+    const first = resolveUploadStorageRoot();
+    vi.stubEnv('UPLOAD_STORAGE_DIR', '/tmp/second');
+
+    expect(first).toBe('/tmp/first');
+    expect(resolveUploadStorageRoot()).toBe('/tmp/second');
+  });
+});
 
 describe('validateFolderName', () => {
   it.each(['posts', 'profiles', 'covers'])('allows allow-listed folder %s', (folder) => {
@@ -106,8 +174,11 @@ describe('detectValidatedImageMime', () => {
     await expect(detectValidatedImageMime(buffer)).resolves.toBeNull();
   });
 
-  it('returns null when an allowed MIME has no canonical DM extension mapping', async () => {
-    await expect(detectValidatedImageMime(TINY_GIF, ['image/gif'])).resolves.toBeNull();
+  it('maps a GIF to gif when the caller names an allow-list that admits it', async () => {
+    await expect(detectValidatedImageMime(TINY_GIF, config.upload_allowed_mimes)).resolves.toEqual({
+      mime: 'image/gif',
+      ext: 'gif',
+    });
   });
 
   it('fails closed to null when fileTypeFromBuffer throws', async () => {

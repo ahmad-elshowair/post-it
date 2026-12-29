@@ -1,6 +1,6 @@
 import app from './app.js';
 import config from './configs/config.js';
-import pool from './database/pool.js';
+import pool, { warmPool } from './database/pool.js';
 import redisClient from './database/redis.js';
 import { scheduledLinkPreviewEviction, scheduledTokenCleanup } from './utilities/scheduledTasks.js';
 import { shutdownController } from './utilities/shutdown.js';
@@ -11,6 +11,17 @@ const port: number = config.port;
 
 scheduledTokenCleanup();
 scheduledLinkPreviewEviction();
+
+// Awaited by nothing: a pool that cannot be warmed must not keep the server from listening.
+void warmPool().catch((err) =>
+  console.warn(
+    JSON.stringify({
+      level: 'warn',
+      message: 'Initial pool warm-up failed',
+      errorMessage: err instanceof Error ? err.message : String(err),
+    }),
+  ),
+);
 
 const server = app.listen(port, () => {
   console.log(`Server is running on ${config.base_url}${port}`);

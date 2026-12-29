@@ -1,6 +1,6 @@
 # post-it Development Guidelines
 
-Auto-generated from all feature plans. Last updated: 2026-12-21
+Auto-generated from all feature plans. Last updated: 2026-12-28
 
 ## Active Technologies
 
@@ -88,8 +88,7 @@ A comment says what the code cannot. It never repeats what a name, a type or a s
 - **Keep on deliberate choices**: the comment on code that looks wrong, redundant or simplifiable but is correct — it says why the code is correct
 - **Fix the code instead**: when a name or a structure needs a comment to be understood, rename or restructure it
 - **Doc comment or line comment**: `/** */` is for what other modules call (a function, a method, a middleware); `//` is for what happens inside a function and for what a module keeps to itself
-- **Requirement tags**: `FR-0xx` only on a comment that states the rule the code implements, never as decoration on a section label
-- **A repeated ID names its spec**: when an ID exists in more than one spec, the tag names the spec that defines it, as `FR-007 (spec 001)`: the spec whose rule the words beside the tag state
+- **No requirement IDs**: a comment states its rule in words and never cites a requirement, a scenario or a spec (`FR-0xx`, `SC-0xx`, `(spec 015)`); the traceability lives in `specs/` and in the commit message
 - **Before proposing a commit**: read every new file for comments that break these rules
 
 ### General Rules
@@ -111,7 +110,7 @@ A comment says what the code cannot. It never repeats what a name, a type or a s
 <!-- SPECKIT START -->
 ## Active Feature Plan
 
-- **Current spec**: [`specs/014-testing/plan.md`](specs/014-testing/plan.md) — Testing & QA, complete and merged to `main` (PR #18, `f958eca`). Next: spec 015, Server Hardening & Known Gaps, from Step 2 (`/speckit-specify`); Steps 0 and 1 are done, and the constitution is at v1.7.0.
+- **Current plan**: [`specs/015-server-hardening/tasks.md`](specs/015-server-hardening/tasks.md) — Server Hardening & Known Gaps on branch `015-server-hardening` (37 FRs, 19 SCs, 0 `[NEEDS CLARIFICATION]` markers, 102/102 checklist items verified, 49 tasks across Phases A–E, 20/20 `analyze.md` findings resolved). All Phases A–E (`T001–T049`) are complete; constitution is at v1.7.0.
 <!-- SPECKIT END -->
 
 <!-- MANUAL ADDITIONS START -->
@@ -119,5 +118,6 @@ A comment says what the code cannot. It never repeats what a name, a type or a s
 
 - Read `memory/where-i-stopped.md` at the start of every session and rewrite it before the session ends: where Ahmad stopped, the next steps, one line of history.
 - The Spec Kit prompts, the tracker and the status notes live in `playbook/spec-kit-database-upgrade/`; update `tracker.md` and the spec's own file after each finished step.
+- `GLOSSARY.md` at the repository root fixes the words the specs, the tests and the code share: read it before writing a spec or a plan, and add a term there when a spec coins or sharpens one.
 - `memory/` and `playbook/` are local and git-ignored.
 <!-- MANUAL ADDITIONS END -->

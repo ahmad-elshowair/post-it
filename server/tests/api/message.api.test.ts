@@ -3,9 +3,11 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import app from '../../src/app.js';
+import pool from '../../src/database/pool.js';
 import MessageModel from '../../src/models/message.js';
 import { buildConversationKey } from '../../src/types/message.js';
-import { apiClient } from '../helpers/api.js';
+import { encodeCompositeCursor } from '../../src/utilities/messageCursor.js';
+import { apiClient, standardError } from '../helpers/api.js';
 import { queryOne, queryRows, useTestDatabase } from '../helpers/db.js';
 import { linkPreviewFake } from '../helpers/fakes/linkPreview.js';
 import { createFollow, createUsers } from '../helpers/fixtures.js';
@@ -315,6 +317,24 @@ describe('POST /api/messages/:recipientId', () => {
     expect(await queryRows('SELECT message_id FROM messages')).toHaveLength(0);
     expect(await listStoredAttachments()).toEqual([]);
   });
+
+  it('returns 400 for a GIF, which the general upload admits and a Direct Message does not', async () => {
+    const [sender, recipient] = await createUsers(2);
+    const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+
+    const response = await apiClient(app, sender.user_id)
+      .post(`/api/messages/${recipient.user_id}`)
+      .field('content', 'Animated')
+      .attach('image', gif, { filename: 'tiny.gif', contentType: 'image/gif' });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      success: false,
+      message: 'Invalid image format. Only JPEG, PNG, and WebP are allowed',
+    });
+    expect(await queryRows('SELECT message_id FROM messages')).toHaveLength(0);
+    expect(await listStoredAttachments()).toEqual([]);
+  });
 });
 
 describe('DM inbox, requests, history, and blocks queries', () => {
@@ -413,6 +433,113 @@ describe('DM inbox, requests, history, and blocks queries', () => {
       status: 400,
       message: 'Invalid pagination cursor',
     });
+  });
+
+  const cursorEndpoints = [
+    {
+      label: 'conversations',
+      path: (_peerId: string, _key: string) => '/api/messages/conversations',
+    },
+    { label: 'requests', path: (_peerId: string, _key: string) => '/api/messages/requests' },
+    {
+      label: 'conversation by key',
+      path: (_peerId: string, key: string) => `/api/messages/conversations/${key}`,
+    },
+    {
+      label: 'conversation by user',
+      path: (peerId: string, _key: string) => `/api/messages/${peerId}`,
+    },
+    { label: 'blocks', path: (_peerId: string, _key: string) => '/api/messages/blocks' },
+  ];
+  const keyedList = new Set(['conversations', 'requests']);
+  const ts = '2026-01-01T12:34:56.123456Z';
+  const malformedFor = (label: string) =>
+    keyedList.has(label)
+      ? [
+          {
+            kind: 'a single UUID where a conversation key is expected',
+            cursor: encodeCompositeCursor(ts, randomUUID()),
+          },
+          {
+            kind: 'a ts of a bare year',
+            cursor: encodeCompositeCursor('2024', `${randomUUID()}:${randomUUID()}`),
+          },
+        ]
+      : [
+          {
+            kind: 'a conversation key where a UUID is expected',
+            cursor: encodeCompositeCursor(ts, `${randomUUID()}:${randomUUID()}`),
+          },
+          { kind: 'an id that is not a UUID', cursor: encodeCompositeCursor(ts, 'not-a-uuid') },
+          { kind: 'a ts of a bare year', cursor: encodeCompositeCursor('2024', randomUUID()) },
+        ];
+
+  it.each(
+    cursorEndpoints.flatMap((endpoint) =>
+      malformedFor(endpoint.label).map((malformed) => ({ ...endpoint, ...malformed })),
+    ),
+  )('returns 400 without querying the database for $kind on $label', async ({ path, cursor }) => {
+    const [alice, bob] = await createUsers(2);
+    const key = buildConversationKey(alice.user_id, bob.user_id);
+    const connectSpy = vi.spyOn(pool, 'connect');
+    const querySpy = vi.spyOn(pool, 'query');
+
+    try {
+      const response = await apiClient(app, alice.user_id)
+        .get(path(bob.user_id, key))
+        .query({ cursor });
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(standardError(400, 'Invalid pagination cursor'));
+      expect(connectSpy).not.toHaveBeenCalled();
+      expect(querySpy).not.toHaveBeenCalled();
+    } finally {
+      connectSpy.mockRestore();
+      querySpy.mockRestore();
+    }
+  });
+
+  it('pages the conversation list and the request list by a cursor that carries a conversation key', async () => {
+    const [alice, bob] = await makeMutualUsers();
+    const [charlie, dana] = await createUsers(2);
+    await createFollow({ user_id_following: charlie.user_id, user_id_followed: bob.user_id });
+    await createFollow({ user_id_following: bob.user_id, user_id_followed: charlie.user_id });
+    const otherUserId = (response: {
+      body: { data: { otherParticipant: { userId: string } }[] };
+    }) => response.body.data.map((entry) => entry.otherParticipant.userId);
+    await messageModel.sendMessage({
+      senderId: alice.user_id,
+      recipientId: bob.user_id,
+      content: 'Inbox 1',
+    });
+    await messageModel.sendMessage({
+      senderId: charlie.user_id,
+      recipientId: bob.user_id,
+      content: 'Inbox 2',
+    });
+    await messageModel.sendMessage({
+      senderId: dana.user_id,
+      recipientId: bob.user_id,
+      content: 'Request',
+    });
+    const bobClient = apiClient(app, bob.user_id);
+
+    const inbox = await bobClient.get('/api/messages/conversations').query({ limit: 1 });
+    expect(inbox.status).toBe(200);
+    expect(inbox.body.pagination.hasMore).toBe(true);
+    expect(otherUserId(inbox)).toEqual([charlie.user_id]);
+
+    const inboxPage2 = await bobClient.get('/api/messages/conversations').query({
+      limit: 1,
+      cursor: inbox.body.pagination.nextCursor,
+    });
+    expect(inboxPage2.status).toBe(200);
+    expect(inboxPage2.body.pagination.hasMore).toBe(false);
+    expect(otherUserId(inboxPage2)).toEqual([alice.user_id]);
+
+    const requests = await bobClient.get('/api/messages/requests').query({ limit: 1 });
+    expect(requests.status).toBe(200);
+    expect(otherUserId(requests)).toEqual([dana.user_id]);
   });
 });
 
@@ -608,6 +735,7 @@ describe('GET /api/messages/media/:namespace/:filename', () => {
     const senderMedia = await apiClient(app, sender.user_id).get(mediaPath);
     expect(senderMedia.status).toBe(200);
     expect(senderMedia.headers['content-type']).toMatch(/^image\/png/);
+    expect(senderMedia.headers['content-length']).toBe(String(TINY_PNG.length));
     expect(senderMedia.headers['cache-control']).toBe('private, max-age=86400, immutable');
     expect(senderMedia.headers['x-content-type-options']).toBe('nosniff');
     expect(Buffer.compare(senderMedia.body, TINY_PNG)).toBe(0);
@@ -633,5 +761,81 @@ describe('GET /api/messages/media/:namespace/:filename', () => {
     );
     expect(missingPreview.status).toBe(404);
     expect(missingPreview.body).toEqual({ success: false, message: 'Media not found' });
+  });
+
+  it('answers 404 to a participant who deleted the message that carried the attachment, and 200 to the other', async () => {
+    const [sender, recipient] = await createUsers(2);
+
+    const upload = await apiClient(app, sender.user_id)
+      .post(`/api/messages/${recipient.user_id}`)
+      .field('content', 'To be deleted')
+      .attach('image', TINY_PNG, { filename: 'tiny.png', contentType: 'image/png' });
+    const mediaPath: string = upload.body.data.imageUrl;
+
+    const deletion = await apiClient(app, sender.user_id).delete(
+      `/api/messages/${upload.body.data.id}`,
+    );
+    expect(deletion.status).toBe(200);
+
+    const deletedForSender = await apiClient(app, sender.user_id).get(mediaPath);
+    expect(deletedForSender.status).toBe(404);
+    expect(deletedForSender.body).toEqual({ success: false, message: 'Media not found' });
+
+    const keptForRecipient = await apiClient(app, recipient.user_id).get(mediaPath);
+    expect(keptForRecipient.status).toBe(200);
+    expect(Buffer.compare(keptForRecipient.body, TINY_PNG)).toBe(0);
+  });
+
+  // A preview is shared by every conversation that mentions the same link, and its name cannot be listed.
+  it('serves a preview thumbnail to any signed-in user who can name it, and 401 without credentials', async () => {
+    const [, , outsider] = await createUsers(3);
+    const previewName = `${randomUUID()}.png`;
+    await fsp.mkdir(path.join(getMediaDir(), 'previews'), { recursive: true });
+    await fsp.writeFile(path.join(getMediaDir(), 'previews', previewName), TINY_PNG);
+    const previewPath = `/api/messages/media/previews/${previewName}`;
+
+    const response = await apiClient(app, outsider.user_id).get(previewPath);
+
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toMatch(/^image\/png/);
+    expect(response.headers['content-length']).toBe(String(TINY_PNG.length));
+    expect(response.headers['cache-control']).toBe('private, max-age=86400, immutable');
+    expect(response.headers['x-content-type-options']).toBe('nosniff');
+    expect(Buffer.compare(response.body, TINY_PNG)).toBe(0);
+
+    const unauthenticated = await apiClient(app).get(previewPath);
+    expect(unauthenticated.status).toBe(401);
+  });
+
+  it.each([
+    {
+      label: 'a path that climbs out of the attachments namespace',
+      servedPath: (): string =>
+        `/api/messages/media/attachments/..%2f..%2fpreviews%2f${randomUUID()}.png`,
+    },
+    {
+      label: 'a path that climbs out of the previews namespace',
+      servedPath: (): string =>
+        `/api/messages/media/previews/..%2fattachments%2f${randomUUID()}.png`,
+    },
+    {
+      label: 'a file name that is not a UUID',
+      servedPath: (): string => '/api/messages/media/attachments/not-a-uuid.png',
+    },
+    {
+      label: 'an extension the namespace never stores',
+      servedPath: (): string => `/api/messages/media/attachments/${randomUUID()}.gif`,
+    },
+    {
+      label: 'a namespace that does not exist',
+      servedPath: (): string => `/api/messages/media/other/${randomUUID()}.png`,
+    },
+  ])('answers 400, and never 200, to $label', async ({ servedPath }) => {
+    const [user] = await createUsers(1);
+
+    const response = await apiClient(app, user.user_id).get(servedPath());
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ success: false });
   });
 });

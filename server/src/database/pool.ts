@@ -19,6 +19,9 @@ const pool = new Pool({
   max: config.db_pool_max,
   connectionTimeoutMillis: config.db_connection_timeout_ms,
   idleTimeoutMillis: config.db_idle_timeout_ms,
+  // So that now(), default values and comparisons mean the same instant on every connection, whatever the
+  // database server's or the host's zone is.
+  options: '-c TimeZone=UTC',
 });
 
 pool.on('error', (error: Error) => {
@@ -30,5 +33,23 @@ pool.on('error', (error: Error) => {
     }),
   );
 });
+
+// ───── WARM-UP ──────────────────────────────
+
+/**
+ * Open one connection ahead of the first request. A failure is the caller's to report: the pool stays usable,
+ * and the next request opens its own connection.
+ */
+export const warmPool = async (): Promise<void> => {
+  const client = await pool.connect();
+
+  try {
+    await client.query('SELECT 1');
+    client.release();
+  } catch (error) {
+    client.release(error instanceof Error ? error : true);
+    throw error;
+  }
+};
 
 export default pool;

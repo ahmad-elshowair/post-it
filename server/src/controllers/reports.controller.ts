@@ -5,14 +5,14 @@ import { report_model } from './factory.js';
 import { ICustomRequest } from '../interfaces/ICustomRequest.js';
 import { AppError } from '../utilities/appError.js';
 import { sendResponse } from '../utilities/response.js';
+import { authenticatedUserId } from '../utilities/auth-helpers.js';
 import { TargetType, ReportStatus } from '../types/report.js';
 
 type ModerationAction = 'report.dismiss' | 'report.resolve';
 type ModerationStatus = 'dismissed' | 'resolved';
 
-// If model returns null (report not pending), rolls back and opens a separate connection via
-// getById() to distinguish 404 (not found) from 409 (already handled). This second connection is
-// self-managed by the model's `pool.query`.
+// The lookup that tells a missing report from one already handled runs on the connection the handler still
+// holds, after the rollback, so a handler never holds one connection while waiting for a second.
 const handleModerationAction = (
   action: ModerationAction,
   status: ModerationStatus,
@@ -29,11 +29,7 @@ const handleModerationAction = (
     try {
       const { id } = req.params;
       const { resolution_note } = req.body;
-      const actorId = req.user?.id;
-
-      if (!actorId) {
-        return sendResponse.error(res, 'Authentication required', 401);
-      }
+      const actorId = authenticatedUserId(req);
 
       const connection = await pool.connect();
       try {
@@ -43,7 +39,7 @@ const handleModerationAction = (
 
         if (!report) {
           await connection.query('ROLLBACK');
-          const existing = await report_model.getById(id);
+          const existing = await report_model.getById(id, connection);
           if (!existing) {
             return next(new AppError('Report not found', 404));
           }
@@ -87,11 +83,7 @@ const handleModerationAction = (
 const createReport = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
     const { target_type, target_id, reason, description } = req.body;
-    const reporterId = req.user?.id;
-
-    if (!reporterId) {
-      return sendResponse.error(res, 'Authentication required', 401);
-    }
+    const reporterId = authenticatedUserId(req);
 
     const exists = await report_model.targetExists(target_type as TargetType, target_id as string);
     if (!exists) {

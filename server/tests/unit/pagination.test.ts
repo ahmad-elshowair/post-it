@@ -114,4 +114,58 @@ describe('createPaginationResult', () => {
       },
     });
   });
+
+  it('keeps the probe at the start when probeAtStart is true and there is more', () => {
+    // A model that already reversed a previous page puts its probe row at index 0.
+    const items: TItem[] = [
+      { id: '9', label: 'probe' },
+      { id: '4', label: 'd' },
+      { id: '3', label: 'c' },
+      { id: '2', label: 'b' },
+    ];
+    const previousOptions = { ...baseOptions, direction: 'previous' as const };
+
+    const result = createPaginationResult(items, previousOptions, 'id', true);
+
+    expect(result).toEqual({
+      data: items.slice(1),
+      pagination: {
+        hasMore: true,
+        nextCursor: '2',
+        previousCursor: '4',
+      },
+    });
+  });
+
+  it('returns every item when probeAtStart is true and there is no more', () => {
+    const items: TItem[] = [
+      { id: '3', label: 'c' },
+      { id: '2', label: 'b' },
+      { id: '1', label: 'a' },
+    ];
+
+    const result = createPaginationResult(items, baseOptions, 'id', true);
+
+    expect(result.data).toEqual(items);
+    expect(result.pagination).toEqual({
+      hasMore: false,
+      nextCursor: undefined,
+      previousCursor: '3',
+    });
+  });
+
+  it('keeps the probe at the end when probeAtStart is omitted', () => {
+    const items: TItem[] = [
+      { id: '1', label: 'a' },
+      { id: '2', label: 'b' },
+      { id: '3', label: 'c' },
+      { id: '9', label: 'probe' },
+    ];
+    const previousOptions = { ...baseOptions, direction: 'previous' as const };
+
+    const result = createPaginationResult(items, previousOptions, 'id');
+
+    expect(result.data).toEqual(items.slice(0, 3));
+    expect(result.pagination.nextCursor).toBe('3');
+  });
 });

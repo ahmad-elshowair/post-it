@@ -1,11 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import express from 'express';
 import request from 'supertest';
+import type { Test } from 'supertest';
 import { describe, expect, it } from 'vitest';
 import app from '../../src/app.js';
 import errorMiddleware from '../../src/middlewares/error.js';
-import { apiClient } from '../helpers/api.js';
+import { apiClient, standardError } from '../helpers/api.js';
 import { useTestDatabase } from '../helpers/db.js';
-import { createPost, createUser } from '../helpers/fixtures.js';
+import { createComment, createPost, createUser, createUsers } from '../helpers/fixtures.js';
+import type { TApiClient } from '../helpers/types.js';
 
 // ───── HTTP ERROR BOUNDARY ──────────────────────────────
 
@@ -31,18 +34,20 @@ const assertNoLeakedDetails = (body: Record<string, unknown>): void => {
   }
 };
 
-const createMiddlewareHarness = (pgCode: string) => {
+const pgCause = (code: string): Error =>
+  Object.assign(new Error('raw database error'), {
+    code,
+    constraint: 'uq_secret_constraint',
+    table: 'secret_table',
+    schema: 'secret_schema',
+    column: 'secret_column',
+    detail: 'Key (secret_column)=(42) already exists.',
+  });
+
+const createMiddlewareHarness = (cause: Error) => {
   const harness = express();
   harness.get('/boom', (_req, _res, next) => {
-    const pgErr = Object.assign(new Error('raw database error'), {
-      code: pgCode,
-      constraint: 'uq_secret_constraint',
-      table: 'secret_table',
-      schema: 'secret_schema',
-      column: 'secret_column',
-      detail: 'Key (secret_column)=(42) already exists.',
-    });
-    next(new Error('model wrapper', { cause: pgErr }));
+    next(new Error('model wrapper', { cause }));
   });
   harness.use(errorMiddleware);
   return harness;
@@ -81,21 +86,89 @@ describe('database errors at the HTTP boundary (FR-025)', () => {
   });
 
   it.each([
-    { code: '23505', status: 409, message: 'Resource already exists' },
-    { code: '23503', status: 400, message: 'Referenced resource not found' },
-    { code: '23514', status: 422, message: 'Data validation failed' },
-    { code: '40001', status: 503, message: 'Service temporarily unavailable' },
-    { code: '40P01', status: 503, message: 'Service temporarily unavailable' },
-    { code: '08006', status: 503, message: 'Service temporarily unavailable' },
-    { code: '57014', status: 503, message: 'Request timed out' },
-    { code: '53300', status: 503, message: 'Service temporarily unavailable' },
-    { code: '22P02', status: 500, message: 'An unexpected error occurred' },
+    {
+      label: 'SQLSTATE 23505',
+      cause: pgCause('23505'),
+      status: 409,
+      message: 'Resource already exists',
+      retryAfter: undefined,
+    },
+    {
+      label: 'SQLSTATE 23503',
+      cause: pgCause('23503'),
+      status: 400,
+      message: 'Referenced resource not found',
+      retryAfter: undefined,
+    },
+    {
+      label: 'SQLSTATE 23514',
+      cause: pgCause('23514'),
+      status: 422,
+      message: 'Data validation failed',
+      retryAfter: undefined,
+    },
+    {
+      label: 'SQLSTATE 40001',
+      cause: pgCause('40001'),
+      status: 503,
+      message: 'Service temporarily unavailable',
+      retryAfter: '5',
+    },
+    {
+      label: 'SQLSTATE 40P01',
+      cause: pgCause('40P01'),
+      status: 503,
+      message: 'Service temporarily unavailable',
+      retryAfter: '5',
+    },
+    {
+      label: 'SQLSTATE 08006',
+      cause: pgCause('08006'),
+      status: 503,
+      message: 'Service temporarily unavailable',
+      retryAfter: '5',
+    },
+    {
+      label: 'SQLSTATE 57014',
+      cause: pgCause('57014'),
+      status: 503,
+      message: 'Request timed out',
+      retryAfter: '5',
+    },
+    {
+      label: 'SQLSTATE 53300',
+      cause: pgCause('53300'),
+      status: 503,
+      message: 'Service temporarily unavailable',
+      retryAfter: '5',
+    },
+    {
+      label: 'SQLSTATE 22P02',
+      cause: pgCause('22P02'),
+      status: 500,
+      message: 'An unexpected error occurred',
+      retryAfter: undefined,
+    },
+    {
+      label: 'a pool checkout that timed out',
+      cause: new Error('timeout exceeded when trying to connect'),
+      status: 503,
+      message: 'Service temporarily unavailable',
+      retryAfter: '5',
+    },
+    {
+      label: 'a connection that did not finish connecting in time',
+      cause: new Error('Connection terminated due to connection timeout', {
+        cause: new Error('Connection terminated unexpectedly'),
+      }),
+      status: 503,
+      message: 'Service temporarily unavailable',
+      retryAfter: '5',
+    },
   ])(
-    'errorMiddleware classifies cause SQLSTATE $code to HTTP $status with no leaked metadata',
-    async ({ code, status, message }) => {
-      const harness = createMiddlewareHarness(code);
-
-      const response = await request(harness).get('/boom');
+    'errorMiddleware classifies $label to HTTP $status with no leaked metadata',
+    async ({ cause, status, message, retryAfter }) => {
+      const response = await request(createMiddlewareHarness(cause)).get('/boom');
 
       expect(response.status).toBe(status);
       expect(response.body).toMatchObject({
@@ -103,7 +176,83 @@ describe('database errors at the HTTP boundary (FR-025)', () => {
         status,
         message,
       });
+      expect(response.headers['retry-after']).toBe(retryAfter);
       assertNoLeakedDetails(response.body);
     },
   );
+});
+
+// ───── FORESEEN CONDITIONS NEVER ANSWER 500 ──────────────────────────────
+
+type TSend = (client: TApiClient, id: string) => Test;
+
+describe('a request for something that does not exist', () => {
+  it.each<{ name: string; message: string; send: TSend }>([
+    {
+      name: 'GET /api/posts/:post_id',
+      message: 'Post not found',
+      send: (client, id) => client.get(`/api/posts/${id}`),
+    },
+    {
+      name: 'PUT /api/posts/update/:post_id',
+      message: 'Post not found',
+      send: (client, id) => client.put(`/api/posts/update/${id}`).send({ description: 'Edited' }),
+    },
+    {
+      name: 'DELETE /api/posts/delete/:post_id',
+      message: 'Post not found',
+      send: (client, id) => client.delete(`/api/posts/delete/${id}`),
+    },
+    {
+      name: 'POST /api/bookmarks/:post_id',
+      message: 'Post not found',
+      send: (client, id) => client.post(`/api/bookmarks/${id}`),
+    },
+    {
+      name: 'POST /api/posts/like/:post_id',
+      message: 'Post not found',
+      send: (client, id) => client.post(`/api/posts/like/${id}`),
+    },
+    {
+      name: 'PUT /api/comments/update/:comment_id',
+      message: 'Comment not found',
+      send: (client, id) => client.put(`/api/comments/update/${id}`).send({ content: 'Edited' }),
+    },
+    {
+      name: 'DELETE /api/comments/delete/:comment_id',
+      message: 'Comment not found',
+      send: (client, id) => client.delete(`/api/comments/delete/${id}`),
+    },
+  ])('$name answers 404 in the standard envelope', async ({ message, send }) => {
+    const user = await createUser();
+
+    const response = await send(apiClient(app, user.user_id), randomUUID());
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual(standardError(404, message));
+  });
+});
+
+describe('a request to change something that belongs to another user', () => {
+  it.each<{ name: string; send: TSend }>([
+    {
+      name: 'PUT /api/comments/update/:comment_id',
+      send: (client, id) => client.put(`/api/comments/update/${id}`).send({ content: 'Edited' }),
+    },
+    {
+      name: 'DELETE /api/comments/delete/:comment_id',
+      send: (client, id) => client.delete(`/api/comments/delete/${id}`),
+    },
+  ])('$name answers 403 in the standard envelope', async ({ send }) => {
+    const [author, other] = await createUsers(2);
+    const post = await createPost({ user_id: author.user_id });
+    const comment = await createComment({ post_id: post.post_id, user_id: author.user_id });
+
+    const response = await send(apiClient(app, other.user_id), comment.comment_id);
+
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual(
+      standardError(403, 'You are not authorized to modify this comment'),
+    );
+  });
 });

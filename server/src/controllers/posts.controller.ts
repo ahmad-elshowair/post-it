@@ -5,6 +5,7 @@ import { IFeedPost } from '../interfaces/IPost.js';
 import { Post } from '../types/post.js';
 import { createPaginationResult, getCursorPaginationOptions } from '../utilities/pagination.js';
 import { sendResponse } from '../utilities/response.js';
+import { authenticatedUserId } from '../utilities/auth-helpers.js';
 import { post_model } from './factory.js';
 
 // ───── POST CREATE & UPDATE ──────────────────────────────
@@ -15,11 +16,7 @@ import { post_model } from './factory.js';
  */
 const create = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'AUTHENTICATION REQUIRED', 401);
-    }
-
+    const user_id = authenticatedUserId(req);
     const post: Post = {
       user_id,
       description: req.body.description,
@@ -39,26 +36,16 @@ const create = async (req: ICustomRequest, res: Response, next: NextFunction) =>
  */
 const update = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'AUTHENTICATION REQUIRED', 401);
-    }
+    const user_id = authenticatedUserId(req);
     const post_id = req.params.post_id;
     const post = req.body;
 
-    try {
-      const existingPost = await post_model.fetchPostById(post_id);
-      if (existingPost.user_id !== user_id) {
-        return sendResponse.error(res, 'YOU ARE NOT AUTHORIZED TO UPDATE THIS POST!', 403);
-      }
-      const updatedPost = await post_model.update(req.params.post_id, post);
-      return sendResponse.success<Post>(res, updatedPost);
-    } catch (error) {
-      if ((error as Error).message.includes('not found')) {
-        return sendResponse.error(res, 'POST NOT FOUND', 404);
-      }
-      throw error;
+    const existingPost = await post_model.fetchPostById(post_id);
+    if (existingPost.user_id !== user_id) {
+      return sendResponse.error(res, 'YOU ARE NOT AUTHORIZED TO UPDATE THIS POST!', 403);
     }
+    const updatedPost = await post_model.update(req.params.post_id, post);
+    return sendResponse.success<Post>(res, updatedPost);
   } catch (error) {
     console.error('[postController] update error :', error);
 
@@ -74,22 +61,11 @@ const update = async (req: ICustomRequest, res: Response, next: NextFunction) =>
  */
 const getPostById = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'AUTHENTICATION REQUIRED', 401);
-    }
     const post_id = req.params.post_id;
     const userId = req.user?.id;
 
-    try {
-      const post = await post_model.fetchPostById(post_id, userId);
-      return sendResponse.success<IFeedPost>(res, post);
-    } catch (error) {
-      if ((error as Error).message.includes('not found')) {
-        return sendResponse.error(res, 'POST NOT FOUND', 404);
-      }
-      throw error;
-    }
+    const post = await post_model.fetchPostById(post_id, userId);
+    return sendResponse.success<IFeedPost>(res, post);
   } catch (error) {
     console.error('[postController] getPostById error :', error);
     next(error);
@@ -105,6 +81,8 @@ const index = async (req: ICustomRequest, res: Response, next: NextFunction) => 
   try {
     const userId = req.user?.id;
     const paginationOptions = getCursorPaginationOptions(req);
+    paginationOptions.originalLimit = Math.min(paginationOptions.originalLimit, 50);
+    paginationOptions.limit = paginationOptions.originalLimit + 1;
 
     const { posts } = await post_model.index(
       userId,
@@ -113,7 +91,12 @@ const index = async (req: ICustomRequest, res: Response, next: NextFunction) => 
       paginationOptions.direction,
     );
 
-    const result = createPaginationResult(posts, paginationOptions, 'post_id');
+    const result = createPaginationResult(
+      posts,
+      paginationOptions,
+      'post_id',
+      paginationOptions.direction === 'previous',
+    );
 
     return sendResponse.success<IPaginatedResult<IFeedPost>>(res, result);
   } catch (error) {
@@ -128,26 +111,16 @@ const index = async (req: ICustomRequest, res: Response, next: NextFunction) => 
  */
 const deletePost = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'AUTHENTICATION REQUIRED', 401);
-    }
+    const user_id = authenticatedUserId(req);
     const post_id = req.params.post_id;
-    try {
-      const post = await post_model.fetchPostById(post_id);
-      if (post.user_id !== user_id) {
-        return sendResponse.error(res, 'YOU ARE NOT AUTHORIZED TO DELETE THIS POST!', 403);
-      }
-      const result = await post_model.delete(post_id);
-      return sendResponse.success<{ message: string }>(res, result);
-    } catch (error) {
-      if ((error as Error).message.includes('not found')) {
-        return sendResponse.error(res, 'POST NOT FOUND', 404);
-      }
-      throw error;
+    const post = await post_model.fetchPostById(post_id);
+    if (post.user_id !== user_id) {
+      return sendResponse.error(res, 'YOU ARE NOT AUTHORIZED TO DELETE THIS POST!', 403);
     }
+    const result = await post_model.delete(post_id);
+    return sendResponse.success<{ message: string }>(res, result);
   } catch (error) {
-    console.error('[postController] deletePost error:', error);
+    console.error('[postController] deletePost error :', error);
     next(error);
   }
 };
@@ -187,11 +160,7 @@ const userPosts = async (req: ICustomRequest, res: Response, next: NextFunction)
  */
 const feed = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'AUTHENTICATION REQUIRED', 401);
-    }
-
+    const user_id = authenticatedUserId(req);
     const paginationOptions = getCursorPaginationOptions(req);
 
     const result = await post_model.feed(

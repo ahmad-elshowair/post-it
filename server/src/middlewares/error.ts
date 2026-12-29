@@ -59,6 +59,10 @@ const errorMiddleware = (error: Error, req: ICustomRequest, res: Response, _next
       );
     }
 
+    if (classified.httpStatus === 503) {
+      res.setHeader('Retry-After', '5');
+    }
+
     return res.status(classified.httpStatus).json({
       success: false,
       status: classified.httpStatus,

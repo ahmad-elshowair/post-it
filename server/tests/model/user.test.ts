@@ -7,14 +7,35 @@ import errorMiddleware from '../../src/middlewares/error.js';
 import { validationMiddleware } from '../../src/middlewares/validation.js';
 import { registerValidation } from '../../src/middlewares/validations/userAuth.js';
 import UserModel from '../../src/models/user.js';
+import passwords from '../../src/utilities/passwords.js';
+import { carriesPasswordHash } from '../helpers/api.js';
 import { queryOne, useTestDatabase } from '../helpers/db.js';
-import { createUser } from '../helpers/fixtures.js';
+import { TEST_PASSWORD, createUser } from '../helpers/fixtures.js';
 import { AppError } from '../../src/utilities/appError.js';
 
 useTestDatabase();
 
 const model = new UserModel();
-const TEST_PASSWORD = 'TestPassword123!';
+
+// The columns of `users` a public read may return: everything but the password hash and the email address.
+const PUBLIC_USER_FIELDS = [
+  'bio',
+  'city',
+  'cover',
+  'created_at',
+  'first_name',
+  'home_town',
+  'is_admin',
+  'is_online',
+  'last_name',
+  'marital_status',
+  'number_of_followers',
+  'number_of_followings',
+  'picture',
+  'updated_at',
+  'user_id',
+  'user_name',
+];
 
 // ───── PROBES ──────────────────────────────
 
@@ -135,18 +156,21 @@ describe('the name check of registerValidation', () => {
 // ───── A USER WHO EXISTS ──────────────────────────────
 
 describe('a user who exists', () => {
-  it('update returns the row with the new first name', async () => {
+  it('update returns the row with the new first name, its email address and no password hash', async () => {
     const user = await createUser();
 
     const updated = await model.update(user.user_id, {
-      user_name: user.user_name,
-      email: user.email,
-      password: TEST_PASSWORD,
       first_name: 'Renamed',
       last_name: 'Renamed',
     });
 
-    expect(updated).toMatchObject({ user_id: user.user_id, first_name: 'Renamed' });
+    expect(updated).toMatchObject({
+      user_id: user.user_id,
+      email: user.email,
+      first_name: 'Renamed',
+    });
+    expect(carriesPasswordHash(updated)).toBe(false);
+    expect('password' in updated).toBe(false);
   });
 
   it('updateOnlineStatus returns the row online', async () => {
@@ -166,5 +190,122 @@ describe('a user who exists', () => {
     expect(
       await queryOne('SELECT user_id FROM users WHERE user_id = $1', [user.user_id]),
     ).toBeNull();
+  });
+});
+
+// ───── WHAT A READ OF USERS RETURNS ──────────────────────────────
+
+// No read that reaches a response may carry the hash; getUserById is read by the session code, which needs
+// the email address and the hash, and by no response.
+describe('what a read of users returns', () => {
+  it('getUserByUsername returns every column but the password hash and the email address', async () => {
+    const user = await createUser();
+
+    const row = await model.getUserByUsername(user.user_name);
+
+    expect(row.user_id).toBe(user.user_id);
+    expect(Object.keys(row).sort()).toEqual([...PUBLIC_USER_FIELDS]);
+    expect(carriesPasswordHash(row)).toBe(false);
+  });
+
+  it('indexWithPagination returns every column but the password hash and the email address', async () => {
+    const user = await createUser();
+
+    const { users } = await model.indexWithPagination(10, '', 'next');
+
+    expect(users.map((row) => row.user_id)).toEqual([user.user_id]);
+    expect(Object.keys(users[0]).sort()).toEqual(PUBLIC_USER_FIELDS);
+    expect(carriesPasswordHash(users)).toBe(false);
+  });
+
+  it('getUserById returns the whole row, hash included, for the code that verifies a credential', async () => {
+    const user = await createUser();
+
+    const row = await model.getUserById(user.user_id);
+
+    expect(row.password === user.password).toBe(true);
+    expect(row.email === user.email).toBe(true);
+  });
+});
+
+// ───── A CREDENTIAL CHANGE ──────────────────────────────
+
+describe('a credential change through update', () => {
+  const NEW_PASSWORD = 'AnotherPassword456!';
+
+  it('answers 404 for a user who does not exist before it asks for the current password', async () => {
+    const outcome = await settle(() =>
+      model.update(randomUUID(), { password: NEW_PASSWORD, current_password: TEST_PASSWORD }),
+    );
+
+    expect(outcome).toEqual({ rejected: 'AppError', status: 404, message: 'User not found' });
+  });
+
+  it.each([
+    { name: 'omitted', payload: (): Record<string, unknown> => ({ password: NEW_PASSWORD }) },
+    {
+      name: 'an empty string',
+      payload: (): Record<string, unknown> => ({ password: NEW_PASSWORD, current_password: '' }),
+    },
+    {
+      name: 'a number',
+      payload: (): Record<string, unknown> => ({ password: NEW_PASSWORD, current_password: 42 }),
+    },
+  ])(
+    'throws AppError 400 when the current password is $name, and changes nothing',
+    async ({ payload }) => {
+      const user = await createUser();
+
+      const outcome = await settle(() => model.update(user.user_id, payload()));
+
+      expect(outcome).toEqual({
+        rejected: 'AppError',
+        status: 400,
+        message: 'Current password is required to change email or password',
+      });
+      const stored = await model.getUserById(user.user_id);
+      expect(stored.password === user.password).toBe(true);
+    },
+  );
+
+  it('throws AppError 401 for a wrong current password, and changes nothing', async () => {
+    const user = await createUser();
+
+    const outcome = await settle(() =>
+      model.update(user.user_id, {
+        email: 'moved@example.com',
+        current_password: 'NotThePassword1!',
+      }),
+    );
+
+    expect(outcome).toEqual({
+      rejected: 'AppError',
+      status: 401,
+      message: 'Current password is incorrect',
+    });
+    const stored = await model.getUserById(user.user_id);
+    expect(stored.email === user.email).toBe(true);
+  });
+
+  it('asks for the current password only when the email address changes', async () => {
+    const user = await createUser();
+
+    const sameAddress = await model.update(user.user_id, { email: user.email, bio: 'Same' });
+
+    expect(sameAddress.bio === 'Same').toBe(true);
+  });
+
+  it('sets the new password once the current password is proven', async () => {
+    const user = await createUser();
+
+    const updated = await model.update(user.user_id, {
+      password: NEW_PASSWORD,
+      current_password: TEST_PASSWORD,
+    });
+
+    const stored = await model.getUserById(user.user_id);
+    expect(passwords.checkPassword(NEW_PASSWORD, stored.password)).toBe(true);
+    expect(passwords.checkPassword(TEST_PASSWORD, stored.password)).toBe(false);
+    expect(carriesPasswordHash(updated)).toBe(false);
   });
 });

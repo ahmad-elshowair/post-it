@@ -2,7 +2,7 @@
 
 **Phase**: 1 (Design) | **Date**: 2026-06-15 | **Spec**: [spec.md](./spec.md)
 
-All endpoints are mounted under `/api/shares` (`routes.use('/shares', shares)` in `routes/index.ts`; the `/api` prefix is applied at `server/src/index.ts:103`). All require `authorize_user` (authenticated). `POST` uses the shared `contentCreationLimiter` + `idempotency` middleware. Responses use the project's standardized envelope via `sendResponse`.
+All endpoints are mounted under `/api/shares` (`routes.use('/shares', shares)` in `routes/index.ts`; the `/api` prefix is applied at `server/src/app.ts:99`). All require `authorize_user` (authenticated). `POST` uses the shared `contentCreationLimiter` + `idempotency` middleware. Responses use the project's standardized envelope via `sendResponse`.
 
 ---
 
@@ -10,7 +10,7 @@ All endpoints are mounted under `/api/shares` (`routes.use('/shares', shares)` i
 
 Creates a share (simple repost or quote post). Idempotent.
 
-**Auth**: required · **Middleware**: `authorize_user`, `contentCreationLimiter`, `idempotency`, `validateShare`, `validationMiddleware`
+**Auth**: required · **Middleware**: `authorize_user`, `contentCreationLimiter`, `idempotency`, `validateShareCreation`, `validationMiddleware`
 
 **Path**: `:post_id` (UUID, snake_case — matches `bookmarks`/`likes` convention)
 
@@ -59,19 +59,19 @@ Removes the authenticated user's share of a post. Idempotent.
 
 Paginated list of users who shared a post, most-recent-first.
 
-**Auth**: required · **Middleware**: `authorize_user`, `paginationValidator`, `validationMiddleware`
+**Auth**: required · **Middleware**: `authorize_user`, `validateShare`, `paginationValidator`, `validationMiddleware`
 
 **Path**: `:post_id` (UUID)
 
-**Query**: `limit`, `cursor`, `direction` (standard cursor-pagination options; `limit` capped at 50, +1 for `has_more`)
+**Query**: `limit`, `cursor`, `direction` (standard cursor-pagination options; `limit` clamped at 50, +1 for `hasMore`)
 
 **Response** (`200`): paginated envelope of sharer objects:
 ```json
 {
   "data": [
-    { "user_id": "...", "user_name": "...", "first_name": "...", "last_name": "...", "picture": "...", "shared_at": "2026-06-15T12:00:00Z" }
+    { "share_id": "...", "user_id": "...", "user_name": "...", "first_name": "...", "last_name": "...", "picture": "...", "shared_at": "2026-06-15T12:00:00Z" }
   ],
-  "pagination": { "next_cursor": "...", "previous_cursor": "...", "has_more": true }
+  "pagination": { "nextCursor": "...", "previousCursor": "...", "hasMore": true }
 }
 ```
 - Ordered by `shares.created_at DESC, share_id DESC` (tie-break on `share_id` for equal timestamps, mirroring the feed cursor). Uses `idx_shares_post_created`. No `COUNT(*)` (Principle VIII).
@@ -88,7 +88,7 @@ Whether the authenticated user has shared a given post. For single-post views (f
 
 **Response** (`200`):
 ```json
-{ "data": { "is_shared": true } }
+{ "data": { "isShared": true } }
 ```
 
 ---

@@ -6,12 +6,10 @@ import type { TResetTarget } from './types.js';
 
 // ───── TEST DATABASE HELPERS ──────────────────────────────
 
-export const TEST_DATABASE_TIME_ZONE = 'UTC' as const;
-
 const PRESERVED_TABLES = new Set(['roles', 'permissions', 'role_permissions', 'migrations']);
 const ALLOWED_PROJECTS = new Set(['model', 'api']);
 
-let activeTimeZone: string = TEST_DATABASE_TIME_ZONE;
+let zoneOverride: string | null = null;
 let connectListenerAttached = false;
 let cachedTruncateTables: string[] | null = null;
 
@@ -23,7 +21,12 @@ const attachConnectListener = (): void => {
 
   // Queued synchronously on the new client so it executes before any caller query.
   pool.on('connect', (client: PoolClient) => {
-    void client.query('SELECT set_config($1, $2, false)', ['TimeZone', activeTimeZone]);
+    // Only while a zoned read is on: between them a connection keeps the zone the application opened it
+    // with, so a test can tell what that zone is.
+    if (zoneOverride === null) {
+      return;
+    }
+    void client.query('SELECT set_config($1, $2, false)', ['TimeZone', zoneOverride]);
   });
 };
 
@@ -106,6 +109,17 @@ export async function queryRows<T extends QueryResultRow>(
 }
 
 /**
+ * Close every idle connection, so that the next checkout opens a new one: the state of a pool left idle longer
+ * than its idle timeout.
+ */
+export async function emptyPool(): Promise<void> {
+  while (pool.idleCount > 0) {
+    const client = await pool.connect();
+    client.release(true);
+  }
+}
+
+/**
  * Run `fn` with every newly opened pool connection configured to `zone`, holding existing idle
  * connections aside and destroying zoned connections afterwards.
  */
@@ -117,12 +131,12 @@ export async function withDatabaseTimeZone<T>(zone: string, fn: () => Promise<T>
     heldClients.push(await pool.connect());
   }
 
-  activeTimeZone = zone;
+  zoneOverride = zone;
 
   try {
     return await fn();
   } finally {
-    activeTimeZone = TEST_DATABASE_TIME_ZONE;
+    zoneOverride = null;
 
     while (pool.idleCount > 0) {
       const client = await pool.connect();

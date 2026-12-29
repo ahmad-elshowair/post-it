@@ -451,7 +451,9 @@ export default class MessageModel {
     const rawLimit = options.limit ?? DEFAULT_CONVERSATION_LIMIT;
     const limit = Math.min(Math.max(1, Math.trunc(rawLimit)), MAX_CONVERSATION_LIMIT);
     const direction = options.direction === 'previous' ? 'previous' : 'next';
-    const parsedCursor = options.cursor ? decodeCompositeCursor(options.cursor) : null;
+    const parsedCursor = options.cursor
+      ? decodeCompositeCursor(options.cursor, 'conversation_key')
+      : null;
 
     const params: unknown[] = [userId, inboxStatus];
     let cursorClause = '';
@@ -570,7 +572,7 @@ export default class MessageModel {
     const rawLimit = options.limit ?? DEFAULT_CONVERSATION_LIMIT;
     const limit = Math.min(Math.max(1, Math.trunc(rawLimit)), MAX_CONVERSATION_LIMIT);
     const direction = options.direction === 'previous' ? 'previous' : 'next';
-    const parsedCursor = options.cursor ? decodeCompositeCursor(options.cursor) : null;
+    const parsedCursor = options.cursor ? decodeCompositeCursor(options.cursor, 'uuid') : null;
 
     // Perform read-on-open only on initial forward load of an accepted 'inbox' thread
     if (direction === 'next' && !parsedCursor) {
@@ -1209,7 +1211,7 @@ export default class MessageModel {
     const rawLimit = options.limit ?? DEFAULT_CONVERSATION_LIMIT;
     const limit = Math.min(Math.max(1, Math.trunc(rawLimit)), MAX_CONVERSATION_LIMIT);
     const direction = options.direction === 'previous' ? 'previous' : 'next';
-    const parsedCursor = options.cursor ? decodeCompositeCursor(options.cursor) : null;
+    const parsedCursor = options.cursor ? decodeCompositeCursor(options.cursor, 'uuid') : null;
     const isBackward = direction === 'previous' && Boolean(parsedCursor);
 
     const params: unknown[] = [blockerId];

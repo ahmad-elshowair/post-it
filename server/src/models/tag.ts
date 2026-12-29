@@ -39,7 +39,8 @@ class TagModel {
 
   /**
    * Reconciles post tags via set-diff (`toRemove`, `toAdd`) within the caller's transaction;
-   * returns early with zero writes if the tag set is unchanged.
+   * returns early with zero writes if the tag set is unchanged. `tags.post_count` is kept by the triggers
+   * on `post_tags`.
    */
   async syncPostTags(postId: string, tagNames: string[], connection: PoolClient): Promise<void> {
     const currentResult = await connection.query(
@@ -60,34 +61,29 @@ class TagModel {
 
     if (toRemove.length === 0 && toAdd.length === 0) return;
 
-    for (const name of toRemove) {
-      const tagId = currentMap.get(name)!;
-      await connection.query(`DELETE FROM post_tags WHERE post_id = $1 AND tag_id = $2`, [
-        postId,
-        tagId,
-      ]);
-      await connection.query(`UPDATE tags SET post_count = post_count - 1 WHERE tag_id = $1`, [
-        tagId,
-      ]);
-    }
+    // One ascending order for every tag the edit touches: two edits that swap the same tags on different
+    // posts then lock the same `tags` row first and wait for each other instead of deadlocking. The order
+    // is that of the code units, never a locale's, so that every server process agrees on it.
+    const mutations: { name: string; tagId?: string }[] = [
+      ...toRemove.map((name) => ({ name, tagId: currentMap.get(name) })),
+      ...toAdd.map((name) => ({ name })),
+    ].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
-    for (const name of toAdd) {
-      const tagId = await this.findOrCreate(name, connection);
+    for (const { name, tagId } of mutations) {
+      if (tagId !== undefined) {
+        await connection.query(`DELETE FROM post_tags WHERE post_id = $1 AND tag_id = $2`, [
+          postId,
+          tagId,
+        ]);
+        continue;
+      }
+
+      const addedTagId = await this.findOrCreate(name, connection);
       await connection.query(
         `INSERT INTO post_tags (post_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-        [postId, tagId],
+        [postId, addedTagId],
       );
-      await connection.query(`UPDATE tags SET post_count = post_count + 1 WHERE tag_id = $1`, [
-        tagId,
-      ]);
     }
-  }
-
-  /** Guarded at the DB level by `chk_tags_post_count >= 0`. */
-  async decrementPostCount(tagId: string, connection: PoolClient): Promise<void> {
-    await connection.query(`UPDATE tags SET post_count = post_count - 1 WHERE tag_id = $1`, [
-      tagId,
-    ]);
   }
 
   /** Includes per-viewer `is_liked` and `is_bookmarked` state when `userId` is provided. */

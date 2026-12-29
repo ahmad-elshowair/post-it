@@ -4,6 +4,7 @@ import { IPaginatedResult } from '../interfaces/IPagination.js';
 import { TFollowers, TFollowings } from '../types/follow.js';
 import { createPaginationResult, getCursorPaginationOptions } from '../utilities/pagination.js';
 import { sendResponse } from '../utilities/response.js';
+import { authenticatedUserId } from '../utilities/auth-helpers.js';
 import { follow_model } from './factory.js';
 
 // ───── FOLLOW & UNFOLLOW ──────────────────────────────
@@ -15,12 +16,8 @@ import { follow_model } from './factory.js';
  */
 const followUser = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id_following = req.user?.id;
+    const user_id_following = authenticatedUserId(req);
     const user_id_followed = req.body.user_id_followed;
-
-    if (!user_id_following) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID FOLLOWING IS REQUIRED!');
-    }
 
     if (user_id_following === user_id_followed) {
       return sendResponse.error(
@@ -45,12 +42,8 @@ const followUser = async (req: ICustomRequest, res: Response, next: NextFunction
  */
 const unFollowUser = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id_following = req.user?.id;
+    const user_id_following = authenticatedUserId(req);
     const user_id_followed = req.body.user_id_followed;
-
-    if (!user_id_following) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID FOLLOWING IS REQUIRED!');
-    }
 
     if (user_id_following === user_id_followed) {
       return sendResponse.error(
@@ -76,10 +69,7 @@ const unFollowUser = async (req: ICustomRequest, res: Response, next: NextFuncti
  */
 const getNumberOfFollowings = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
+    const user_id = authenticatedUserId(req);
     const numFollowings = await follow_model.getNumberOfFollowings(user_id);
     return sendResponse.success<number>(res, numFollowings, 200);
   } catch (error) {
@@ -93,11 +83,8 @@ const getNumberOfFollowings = async (req: ICustomRequest, res: Response, next: N
  * @returns 200 with the count of followers, or 401 if unauthenticated
  */
 const getNumberOfFollowers = async (req: ICustomRequest, res: Response, next: NextFunction) => {
-  const user_id = req.user?.id;
   try {
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
+    const user_id = authenticatedUserId(req);
     const numFollowers = await follow_model.getNumberOfFollowers(user_id);
     return sendResponse.success<number>(res, numFollowers, 200);
   } catch (error) {
@@ -112,11 +99,7 @@ const getNumberOfFollowers = async (req: ICustomRequest, res: Response, next: Ne
  */
 const getFollowings = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
-
+    const user_id = authenticatedUserId(req);
     const paginationOptions = getCursorPaginationOptions(req);
 
     const { followings } = await follow_model.getFollowings(
@@ -141,11 +124,7 @@ const getFollowings = async (req: ICustomRequest, res: Response, next: NextFunct
  */
 const getFollowers = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
-
+    const user_id = authenticatedUserId(req);
     const paginationOptions = getCursorPaginationOptions(req);
 
     const { followers } = await follow_model.getFollowers(
@@ -169,11 +148,8 @@ const getFollowers = async (req: ICustomRequest, res: Response, next: NextFuncti
  */
 const isFollowed = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const following_id = req.user?.id;
+    const following_id = authenticatedUserId(req);
     const followed_id = req.params.followed_id;
-    if (!following_id) {
-      return sendResponse.error(res, 'UNAUTHORIZED!', 401, 'USER ID FOLLOWING IS REQUIRED!');
-    }
     const isFollowed = await follow_model.isFollowing(following_id, followed_id);
     return sendResponse.success<boolean>(res, isFollowed.is_following, 200);
   } catch (error) {

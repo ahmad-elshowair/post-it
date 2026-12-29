@@ -2,6 +2,7 @@ import { QueryResult } from 'pg';
 import { user_model } from '../controllers/factory.js';
 import db from '../database/pool.js';
 import { TRegisterCredentials, TUser } from '../types/users.js';
+import { AppError } from '../utilities/appError.js';
 import passwords from '../utilities/passwords.js';
 
 class AuthModel {
@@ -56,18 +57,24 @@ class AuthModel {
     }
   }
 
+  /**
+   * @throws AppError (401) for an email nobody registered or a wrong password, the same answer for both; (403)
+   *   for a suspended account, judged only once the password is proven
+   */
   async login(email: string, password: string): Promise<TUser> {
     const connection = await db.connect();
+    let inTransaction = false;
     try {
       const result = await connection.query<TUser>('SELECT * FROM users WHERE email=$1', [email]);
       const user = result.rows[0];
-      if (!user) {
-        throw new Error(`user not found !`);
-      }
 
-      const isPasswordValid = passwords.checkPassword(password, user.password);
-      if (!isPasswordValid) {
-        throw new Error('Invalid credentials!');
+      // The password goes through bcrypt even when no account matches, so the time taken tells nothing.
+      const isPasswordValid = passwords.checkPassword(
+        password,
+        user?.password ?? passwords.getDummyHash(),
+      );
+      if (!user || !isPasswordValid) {
+        throw new AppError('Invalid email or password', 401);
       }
 
       const bannedCheck = await connection.query(
@@ -77,23 +84,29 @@ class AuthModel {
         [user.user_id],
       );
       if (bannedCheck.rowCount !== 0 && bannedCheck.rowCount !== null) {
-        throw new Error('BANNED');
+        throw new AppError('Account is suspended', 403);
       }
 
       if (user.is_online === false) {
         await connection.query('BEGIN');
-        await user_model.updateOnlineStatus(user.user_id as string, true);
+        inTransaction = true;
+        await user_model.updateOnlineStatus(user.user_id as string, true, connection);
         const updatedUserResult = await connection.query<TUser>(
           'SELECT * FROM users WHERE user_id=$1',
           [user.user_id],
         );
 
         await connection.query('COMMIT');
+        inTransaction = false;
         return updatedUserResult.rows[0];
       }
       return user;
     } catch (error) {
-      await connection.query('ROLLBACK');
+      // A failure before BEGIN has nothing to roll back.
+      if (inTransaction) await connection.query('ROLLBACK');
+      if (error instanceof AppError) {
+        throw error;
+      }
       console.error(`[AUTH MODEL] login error: ${(error as Error).message}`);
       throw new Error(`failed to login user: ${(error as Error).message}`, { cause: error });
     } finally {

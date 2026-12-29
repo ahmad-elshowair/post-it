@@ -1,15 +1,49 @@
 import { PoolClient, QueryResult } from 'pg';
 import pool from '../database/pool.js';
-import { TFriend, TUnknownUser, TUser } from '../types/users.js';
+import {
+  TFriend,
+  TPublicUser,
+  TSafeUser,
+  TUnknownUser,
+  TUpdateUserInput,
+  TUser,
+} from '../types/users.js';
 import { AppError } from '../utilities/appError.js';
 import { buildUpdateQuery } from '../utilities/build-update-query.js';
+import passwords from '../utilities/passwords.js';
+import { PUBLIC_USER_COLUMNS } from '../utilities/userColumns.js';
+import RoleModel from './role.js';
+
+const role_model = new RoleModel();
+
+/**
+ * @throws AppError (400) when a credential changes without a usable `current_password`, (401) when it is wrong
+ */
+const assertCredentialChangeAllowed = (
+  changes: TUpdateUserInput,
+  stored: { email: string; password: string },
+): void => {
+  const changesPassword = changes.password !== undefined;
+  const changesEmail = changes.email !== undefined && changes.email !== stored.email;
+  if (!changesPassword && !changesEmail) {
+    return;
+  }
+
+  const { current_password } = changes;
+  if (typeof current_password !== 'string' || current_password.length === 0) {
+    throw new AppError('Current password is required to change email or password', 400);
+  }
+  if (!passwords.checkPassword(current_password, stored.password)) {
+    throw new AppError('Current password is incorrect', 401);
+  }
+};
 
 class UserModel {
-  async index(): Promise<TUser[]> {
+  async index(): Promise<TPublicUser[]> {
     const connection = await pool.connect();
     try {
-      const sql = 'SELECT * FROM users';
-      const result: QueryResult<TUser> = await connection.query(sql);
+      const sql = `SELECT ${PUBLIC_USER_COLUMNS} FROM users`;
+      const result: QueryResult<TPublicUser> = await connection.query(sql);
       if (result.rowCount === 0) {
         return [];
       }
@@ -26,12 +60,12 @@ class UserModel {
     limit: number = 10,
     cursor: string,
     direction: 'next' | 'previous' = 'next',
-  ): Promise<{ users: TUser[] }> {
+  ): Promise<{ users: TPublicUser[] }> {
     const connection = await pool.connect();
     try {
       const params: (string | number)[] = [];
 
-      let sql = 'SELECT * FROM users';
+      let sql = `SELECT ${PUBLIC_USER_COLUMNS} FROM users`;
 
       if (cursor) {
         if (direction === 'next') {
@@ -47,7 +81,7 @@ class UserModel {
       sql += ` LIMIT $${params.length + 1}`;
 
       params.push(limit);
-      const result: QueryResult<TUser> = await connection.query(sql, params);
+      const result: QueryResult<TPublicUser> = await connection.query(sql, params);
 
       const users = direction === 'previous' ? result.rows.reverse() : result.rows;
 
@@ -63,9 +97,13 @@ class UserModel {
     }
   }
 
-  /** @throws AppError (404) if no user has that ID */
-  async getUserById(user_id: string): Promise<TUser> {
-    const connection = await pool.connect();
+  /**
+   * Joins `externalClient` when provided.
+   * @throws AppError (404) if no user has that ID
+   */
+  async getUserById(user_id: string, externalClient?: PoolClient): Promise<TUser> {
+    const connection = externalClient ?? (await pool.connect());
+    const ownsConnection = !externalClient;
     try {
       const sql = 'SELECT * FROM users WHERE user_id = ($1)';
       const result: QueryResult<TUser> = await connection.query(sql, [user_id]);
@@ -82,16 +120,16 @@ class UserModel {
       console.error('[USER MODEL] getUserById error', error);
       throw new Error(`Failed to get user by ID: ${(error as Error).message}`, { cause: error });
     } finally {
-      connection.release();
+      if (ownsConnection) connection.release();
     }
   }
 
   /** @throws AppError (404) if no user has that name */
-  async getUserByUsername(user_name: string): Promise<TUser> {
+  async getUserByUsername(user_name: string): Promise<TPublicUser> {
     const connection = await pool.connect();
     try {
-      const sql = `SELECT * FROM users WHERE user_name = $1`;
-      const result: QueryResult<TUser> = await connection.query(sql, [user_name]);
+      const sql = `SELECT ${PUBLIC_USER_COLUMNS} FROM users WHERE user_name = $1`;
+      const result: QueryResult<TPublicUser> = await connection.query(sql, [user_name]);
 
       if (result.rowCount === 0) {
         // `checkUserNameExists` (registration validator) recognises a free name by these words.
@@ -113,24 +151,37 @@ class UserModel {
     }
   }
 
-  private async assertUserExists(user_id: string): Promise<void> {
-    await this.getUserById(user_id);
+  private async assertUserExists(user_id: string, connection: PoolClient): Promise<void> {
+    await this.getUserById(user_id, connection);
   }
 
-  /** @throws AppError (404) if no user has that ID */
-  async update(user_id: string, user: TUser): Promise<TUser> {
+  /**
+   * @throws AppError (404) if no user has that ID, (400) when a credential changes without a usable
+   *   `current_password`, (401) when the `current_password` is wrong
+   */
+  async update(user_id: string, user: TUpdateUserInput): Promise<TSafeUser> {
     const connection = await pool.connect();
     try {
       await connection.query('BEGIN');
 
-      await this.assertUserExists(user_id);
+      // Locked until the commit, so that two updates of one user are judged against the hash each of them sees.
+      const current = await connection.query<{ email: string; password: string }>(
+        'SELECT email, password FROM users WHERE user_id = ($1) FOR UPDATE',
+        [user_id],
+      );
+
+      if (current.rowCount === 0) {
+        throw new AppError('User not found', 404);
+      }
+
+      assertCredentialChangeAllowed(user, current.rows[0]);
 
       const [updateUserQuery, values] = buildUpdateQuery(user_id, user);
-      const UpdateUser: QueryResult<TUser> = await connection.query(updateUserQuery, values);
+      const updatedUser: QueryResult<TSafeUser> = await connection.query(updateUserQuery, values);
 
       await connection.query('COMMIT');
 
-      return UpdateUser.rows[0];
+      return updatedUser.rows[0];
     } catch (error) {
       await connection.query('ROLLBACK');
       if (error instanceof AppError) {
@@ -143,13 +194,16 @@ class UserModel {
     }
   }
 
-  /** @throws AppError (404) if no user has that ID */
+  /**
+   * @throws AppError (404) if no user has that ID, (403) when the user is the last active super admin
+   */
   async delete(user_id: string): Promise<{ message: string }> {
     const connection = await pool.connect();
     try {
       await connection.query('BEGIN');
 
-      await this.assertUserExists(user_id);
+      await this.assertUserExists(user_id, connection);
+      await role_model.assertNotLastActiveSuperAdmin(connection, user_id);
 
       const sql = 'DELETE FROM users WHERE user_id = ($1) RETURNING *';
 
@@ -195,13 +249,21 @@ class UserModel {
     }
   }
 
-  /** @throws AppError (404) if no user has that ID */
-  async updateOnlineStatus(user_id: string, is_online: boolean): Promise<TUser> {
-    const connection: PoolClient = await pool.connect();
+  /**
+   * Joins `externalClient` when provided; a caller that passes one commits the change itself.
+   * @throws AppError (404) if no user has that ID
+   */
+  async updateOnlineStatus(
+    user_id: string,
+    is_online: boolean,
+    externalClient?: PoolClient,
+  ): Promise<TUser> {
+    const connection: PoolClient = externalClient ?? (await pool.connect());
+    const ownsTransaction = !externalClient;
     try {
-      await connection.query('BEGIN');
+      if (ownsTransaction) await connection.query('BEGIN');
 
-      await this.assertUserExists(user_id);
+      await this.assertUserExists(user_id, connection);
 
       const sql = `
 		    UPDATE users
@@ -212,10 +274,10 @@ class UserModel {
 
       const result: QueryResult<TUser> = await connection.query(sql, [is_online, user_id]);
 
-      await connection.query('COMMIT');
+      if (ownsTransaction) await connection.query('COMMIT');
       return result.rows[0];
     } catch (error) {
-      await connection.query('ROLLBACK');
+      if (ownsTransaction) await connection.query('ROLLBACK');
       if (error instanceof AppError) {
         throw error;
       }
@@ -224,7 +286,7 @@ class UserModel {
         cause: error,
       });
     } finally {
-      connection.release();
+      if (ownsTransaction) connection.release();
     }
   }
 

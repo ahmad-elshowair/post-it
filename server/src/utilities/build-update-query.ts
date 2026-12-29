@@ -1,9 +1,11 @@
-import { TUser } from '../types/users.js';
+import { TUpdateUserInput } from '../types/users.js';
 import passwords from './passwords.js';
+import { SELF_USER_COLUMNS } from './userColumns.js';
 
 // Allowed fields that can be updated via the user update endpoint.
 // This prevents mass-assignment attacks where a malicious user
 // could inject fields like `is_online`, `number_of_followers`, etc.
+// `current_password` is the proof that unlocks `password` and `email`: it is never a column of the update.
 export const ALLOWED_UPDATE_FIELDS: Set<string> = new Set([
   'first_name',
   'last_name',
@@ -20,7 +22,7 @@ export const ALLOWED_UPDATE_FIELDS: Set<string> = new Set([
 
 export const buildUpdateQuery = (
   id: string,
-  updates: Partial<TUser>,
+  updates: TUpdateUserInput,
 ): [string, (string | boolean | Date)[]] => {
   const fields: string[] = [];
   const values: (string | boolean | Date)[] = [];
@@ -46,6 +48,6 @@ export const buildUpdateQuery = (
   }
 
   values.push(id);
-  const query = `UPDATE users SET ${fields.join(', ')} WHERE user_id = $${index} RETURNING *`;
+  const query = `UPDATE users SET ${fields.join(', ')} WHERE user_id = $${index} RETURNING ${SELF_USER_COLUMNS}`;
   return [query, values];
 };

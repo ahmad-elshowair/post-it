@@ -16,12 +16,20 @@ export type TPreflightProblem = {
   fixCommand: string;
 };
 
-export type TCoverageLayer = 'utilities' | 'models' | 'controllers';
+export type TCoverageLayer = 'utilities' | 'models' | 'controllers' | 'middlewares' | 'routes';
+
+export type TMetricThresholds = {
+  statements: number;
+  branches: number;
+  functions: number;
+  lines: number;
+};
 
 export type TMeasuredSet = {
   layer: TCoverageLayer;
   files: readonly string[];
   threshold: number;
+  perMetric?: TMetricThresholds;
 };
 
 export type TResetTarget = Pick<Pool, 'query'> & {
@@ -146,9 +154,10 @@ export type TBookmarkRow = {
   created_at: Date | string;
 };
 
-// `inject('mediaDir')` is typed from here; tests/helpers/globalSetup.ts provides the value.
+// `inject('mediaDir')` and `inject('uploadDir')` are typed from here; tests/helpers/globalSetup.ts provides both.
 declare module 'vitest' {
   interface ProvidedContext {
     mediaDir: string;
+    uploadDir: string;
   }
 }

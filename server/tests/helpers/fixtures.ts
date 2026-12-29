@@ -36,10 +36,13 @@ const nextTag = (): string => {
   return `${sequence}_${randomBytes(3).toString('hex')}`;
 };
 
+/** The password of every user a fixture creates. */
+export const TEST_PASSWORD = 'TestPassword123!';
+
 // Hashing once per process avoids paying bcrypt cost for every test user.
 const sharedPasswordHash = (): string => {
   if (cachedPasswordHash === null) {
-    cachedPasswordHash = passwords.hashPassword('TestPassword123!');
+    cachedPasswordHash = passwords.hashPassword(TEST_PASSWORD);
   }
   return cachedPasswordHash;
 };
@@ -270,8 +273,8 @@ export function makeLike(overrides?: Partial<TLikeRow>): TLikeRow {
 }
 
 /**
- * No trigger keeps `posts.number_of_likes`, so a row created here leaves it as it is. A test that asserts
- * the counter creates the like through `like_model`.
+ * The two counter triggers on `likes` fire for this row as for any other, so `posts.number_of_likes` is
+ * kept without `LikeModel`.
  */
 export async function createLike(overrides?: Partial<TLikeRow>): Promise<TLikeRow> {
   return insertOne('likes', makeLike(overrides));
@@ -288,11 +291,32 @@ export function makeBookmark(overrides?: Partial<TBookmarkRow>): TBookmarkRow {
 }
 
 /**
- * No trigger keeps `posts.number_of_bookmarks`, so a row created here leaves it as it is. A test that
- * asserts the counter creates the bookmark through `bookmark_model`.
+ * The two counter triggers on `bookmarks` fire for this row as for any other, so `posts.number_of_bookmarks`
+ * is kept without `BookmarkModel`.
  */
 export async function createBookmark(overrides?: Partial<TBookmarkRow>): Promise<TBookmarkRow> {
   return insertOne('bookmarks', makeBookmark(overrides));
+}
+
+// ───── ROLES ──────────────────────────────
+
+export async function seededRoleId(roleName: string): Promise<string> {
+  const role = await pool.query<{ role_id: string }>('SELECT role_id FROM roles WHERE name = $1', [
+    roleName,
+  ]);
+
+  if (role.rowCount === 0) {
+    throw new Error(`No role is named "${roleName}"`);
+  }
+
+  return role.rows[0].role_id;
+}
+
+/** Returns the id of the role granted. */
+export async function grantRole(userId: string, roleName: string): Promise<string> {
+  const roleId = await seededRoleId(roleName);
+  await insertOne('user_roles', { user_id: userId, role_id: roleId });
+  return roleId;
 }
 
 // ───── AUTH TOKENS ──────────────────────────────

@@ -3,6 +3,7 @@ import { ICustomRequest } from '../interfaces/ICustomRequest.js';
 import { AppError } from '../utilities/appError.js';
 import { search_model } from './factory.js';
 import { sendResponse } from '../utilities/response.js';
+import { authenticatedUserId } from '../utilities/auth-helpers.js';
 
 /**
  * Search posts by keywords using full-text search. Takes `q`, `limit`, `cursor` and
@@ -12,11 +13,7 @@ import { sendResponse } from '../utilities/response.js';
  */
 const search = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
-
+    const user_id = authenticatedUserId(req);
     const q = req.query.q as string;
     const originalLimit = Math.min(parseInt(req.query.limit as string) || 10, 50);
     const fetchLimit = originalLimit + 1;

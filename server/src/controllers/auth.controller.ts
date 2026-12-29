@@ -9,8 +9,8 @@ import {
   validateAuthToken,
   validateFingerprint,
 } from '../utilities/auth-helpers.js';
-import { AppError } from '../utilities/appError.js';
 import { sendResponse } from '../utilities/response.js';
+import { authenticatedUserId } from '../utilities/auth-helpers.js';
 import {
   calculateExpirationDate,
   clearAuthCookies,
@@ -89,7 +89,8 @@ const register = async (req: Request, res: Response, next: NextFunction) => {
  * Sets the tokens in HttpOnly cookies and stores a refresh token, after revoking every
  * refresh token the user had.
  * @route POST /api/auth/login
- * @returns 200 with the user and the fingerprint
+ * @returns 200 with the user and the fingerprint, 401 for an email nobody registered or a wrong password, 403
+ *   for a suspended account
  */
 const login = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -146,14 +147,23 @@ const login = async (req: Request, res: Response, next: NextFunction) => {
     );
   } catch (error) {
     console.error('[AUTH]: Login Error: ', error);
-    if (error instanceof Error && error.message === 'BANNED') {
-      return next(new AppError('Account is suspended', 403));
-    }
     next(error);
   }
 };
 
 // ───── LOGOUT, TOKEN REFRESH & AUTH STATUS ──────────────────────────────
+
+// A consumed token that is presented again means it was stolen: every session of its user goes, the thief's
+// included, before the caller refuses it.
+const checkTokenStatus = async (userId: string, fingerprintHash: string) => {
+  const status = await refresh_token_model.verifyTokenStatus(userId, fingerprintHash);
+
+  if (status === 'revoked') {
+    await refresh_token_model.revokeAllUserTokens(userId);
+  }
+
+  return status;
+};
 
 /**
  * Revokes every refresh token of the user and clears the auth cookies; a failed revocation
@@ -163,11 +173,7 @@ const login = async (req: Request, res: Response, next: NextFunction) => {
  */
 const logout = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user?.id;
-
-    if (!userId) {
-      return next(new AppError('Unauthorized: User ID is Missing!', 401));
-    }
+    const userId = authenticatedUserId(req);
 
     try {
       await user_model.updateOnlineStatus(userId, false);
@@ -194,7 +200,7 @@ const logout = async (req: ICustomRequest, res: Response, next: NextFunction) =>
  * @route POST /api/auth/refresh-token
  * @returns 200 with `authenticated: true` and the user; 401 when the refresh token or the fingerprint is
  *   missing or invalid, or when the user no longer exists; 403 for a fingerprint mismatch or a refresh
- *   token that is revoked or expired
+ *   token that is revoked or expired, which also revokes every refresh token of the user
  */
 const refreshToken = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -214,11 +220,11 @@ const refreshToken = async (req: Request, res: Response, next: NextFunction) => 
       return handleInvalidToken(res, fingerprintValidationResult.reason, decodeUser.id);
     }
 
-    const isTokenValid = await refresh_token_model.verifyToken(
+    const tokenStatus = await checkTokenStatus(
       decodeUser.id,
       hashFingerprint(fingerprintValidationResult.fingerprint!),
     );
-    if (!isTokenValid) {
+    if (tokenStatus !== 'valid') {
       return handleInvalidToken(res, 'Token has been revoked or expired!', decodeUser.id);
     }
 
@@ -236,7 +242,7 @@ const refreshToken = async (req: Request, res: Response, next: NextFunction) => 
  * @route GET /api/auth/is-authenticated
  * @returns 200 with `authenticated: true` and the user; 401 when the refresh token or the fingerprint is
  *   missing or invalid, or when the user no longer exists; 403 for a fingerprint mismatch or a refresh
- *   token that is revoked or expired
+ *   token that is revoked or expired, which also revokes every refresh token of the user
  */
 const checkAuthStatus = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -256,11 +262,11 @@ const checkAuthStatus = async (req: ICustomRequest, res: Response, next: NextFun
       return handleInvalidToken(res, fingerprintValidationResult.reason, decodeUser.id);
     }
 
-    const isTokenValid = await refresh_token_model.verifyToken(
+    const tokenStatus = await checkTokenStatus(
       decodeUser.id,
       hashFingerprint(fingerprintValidationResult.fingerprint!),
     );
-    if (!isTokenValid) {
+    if (tokenStatus !== 'valid') {
       return handleInvalidToken(
         res,
         'Token has been revoked or not found in database!',
