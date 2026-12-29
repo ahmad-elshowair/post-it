@@ -2,7 +2,7 @@
 
 **Phase**: 1 (Design) | **Date**: 2026-06-15 | **Spec**: [spec.md](./spec.md)
 
-All endpoints are mounted under `/api/shares` (`routes.use('/shares', shares)` in `routes/index.ts`; the `/api` prefix is applied at `server/src/app.ts:100`). All require `authorize_user` (authenticated). `POST` uses the shared `contentCreationLimiter` + `idempotency` middleware. Responses use the project's standardized envelope via `sendResponse`.
+All endpoints are mounted under `/api/shares` (`routes.use('/shares', shares)` in `routes/index.ts`; the `/api` prefix is applied at `server/src/app.ts:99`). All require `authorize_user` (authenticated). `POST` uses the shared `contentCreationLimiter` + `idempotency` middleware. Responses use the project's standardized envelope via `sendResponse`.
 
 ---
 

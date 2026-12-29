@@ -119,7 +119,7 @@ const deleteUser = async (req: ICustomRequest, res: Response, next: NextFunction
 /**
  * Retrieve a list of unknown users (users not currently followed).
  * @route GET /api/users/unknowns
- * @returns 200 with a list of unknown users, 400 if the request carries no user
+ * @returns 200 with a list of unknown users, 401 if unauthenticated
  */
 const getUnknownUsers = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {

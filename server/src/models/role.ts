@@ -81,21 +81,6 @@ class RoleModel {
     }
   }
 
-  async getByName(name: string): Promise<TRole | null> {
-    const connection: PoolClient = await pool.connect();
-    try {
-      const result: QueryResult<TRole> = await connection.query(
-        'SELECT role_id, name, description, is_system, created_at, updated_at FROM roles WHERE name = $1',
-        [name],
-      );
-      return result.rowCount === 0 ? null : result.rows[0];
-    } catch (error) {
-      throw new Error(`Failed to get role by name: ${(error as Error).message}`, { cause: error });
-    } finally {
-      connection.release();
-    }
-  }
-
   /** Creates a custom role and assigns permissions in one transaction (or joins `externalClient`). */
   async create(
     name: string,

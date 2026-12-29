@@ -13,11 +13,10 @@ const app: Application = express();
 // ───── GLOBAL MIDDLEWARE ──────────────────────────────
 
 // Mounted before helmet, so the header helmet sets everywhere else is set here by hand.
-app.use('/api/images', (_req: Request, res: Response, next) => {
+app.use('/api/images', (req: Request, res: Response, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  next();
+  express.static(resolveUploadStorageRoot())(req, res, next);
 });
-app.use('/api/images', express.static(resolveUploadStorageRoot()));
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
