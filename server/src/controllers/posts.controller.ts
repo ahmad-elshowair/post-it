@@ -5,6 +5,7 @@ import { IFeedPost } from '../interfaces/IPost.js';
 import { Post } from '../types/post.js';
 import { createPaginationResult, getCursorPaginationOptions } from '../utilities/pagination.js';
 import { sendResponse } from '../utilities/response.js';
+import { authenticatedUserId } from '../utilities/auth-helpers.js';
 import { post_model } from './factory.js';
 
 // ───── POST CREATE & UPDATE ──────────────────────────────
@@ -15,11 +16,7 @@ import { post_model } from './factory.js';
  */
 const create = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'AUTHENTICATION REQUIRED', 401);
-    }
-
+    const user_id = authenticatedUserId(req);
     const post: Post = {
       user_id,
       description: req.body.description,
@@ -39,10 +36,7 @@ const create = async (req: ICustomRequest, res: Response, next: NextFunction) =>
  */
 const update = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'AUTHENTICATION REQUIRED', 401);
-    }
+    const user_id = authenticatedUserId(req);
     const post_id = req.params.post_id;
     const post = req.body;
 
@@ -67,10 +61,6 @@ const update = async (req: ICustomRequest, res: Response, next: NextFunction) =>
  */
 const getPostById = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'AUTHENTICATION REQUIRED', 401);
-    }
     const post_id = req.params.post_id;
     const userId = req.user?.id;
 
@@ -121,10 +111,7 @@ const index = async (req: ICustomRequest, res: Response, next: NextFunction) => 
  */
 const deletePost = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'AUTHENTICATION REQUIRED', 401);
-    }
+    const user_id = authenticatedUserId(req);
     const post_id = req.params.post_id;
     const post = await post_model.fetchPostById(post_id);
     if (post.user_id !== user_id) {
@@ -173,11 +160,7 @@ const userPosts = async (req: ICustomRequest, res: Response, next: NextFunction)
  */
 const feed = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'AUTHENTICATION REQUIRED', 401);
-    }
-
+    const user_id = authenticatedUserId(req);
     const paginationOptions = getCursorPaginationOptions(req);
 
     const result = await post_model.feed(

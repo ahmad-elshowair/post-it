@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import config from '../configs/config.js';
 import { refresh_token_model, user_model } from '../controllers/factory.js';
+import { ICustomRequest } from '../interfaces/ICustomRequest.js';
 import { IUserPayload } from '../interfaces/IUserPayload.js';
 import { AppError } from './appError.js';
 import {
@@ -12,6 +13,20 @@ import {
   setTokensInCookies,
   verifyRefreshToken,
 } from './tokens.js';
+
+/**
+ * The id of the signed-in user. `authorizeUser` sets it, and refuses any request without it, before a handler
+ * runs: the throw is reached only by a route mounted without that middleware.
+ * @throws AppError (401) when no user is on the request
+ */
+export const authenticatedUserId = (req: ICustomRequest): string => {
+  const userId = req.user?.id;
+
+  if (!userId) {
+    throw new AppError('Authentication Required', 401);
+  }
+  return userId;
+};
 
 export const getUserData = async (user_id?: string) => {
   try {

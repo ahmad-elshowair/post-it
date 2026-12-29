@@ -18,6 +18,7 @@ import {
 } from '../types/message.js';
 import { sendResponse } from '../utilities/response.js';
 import { detectValidatedImageMime } from '../utilities/uploadValidation.js';
+import { authenticatedUserId } from '../utilities/auth-helpers.js';
 import { message_model } from './factory.js';
 
 // ───── SEND MESSAGE ──────────────────────────────
@@ -34,10 +35,7 @@ const sendMessage = async (req: ICustomRequest, res: Response, next: NextFunctio
   let savedAttachment: TSavedMedia | null = null;
 
   try {
-    const senderId = req.user?.id;
-    if (!senderId) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
-    }
+    const senderId = authenticatedUserId(req);
 
     const { recipientId } = req.params;
     const content = String(req.body.content);
@@ -126,10 +124,7 @@ function parsePaginationQuery(req: ICustomRequest): {
  */
 const getConversations = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user?.id;
-    if (!userId) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
-    }
+    const userId = authenticatedUserId(req);
 
     const { limit, cursor, direction } = parsePaginationQuery(req);
 
@@ -156,10 +151,7 @@ const getConversations = async (req: ICustomRequest, res: Response, next: NextFu
  */
 const getConversationByUser = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user?.id;
-    if (!userId) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
-    }
+    const userId = authenticatedUserId(req);
 
     const { limit, cursor, direction } = parsePaginationQuery(req);
     const conversationKey = buildConversationKey(userId, req.params.userId);
@@ -184,10 +176,7 @@ const getConversationByUser = async (req: ICustomRequest, res: Response, next: N
  */
 const getConversationByKey = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user?.id;
-    if (!userId) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
-    }
+    const userId = authenticatedUserId(req);
 
     const { limit, cursor, direction } = parsePaginationQuery(req);
     const result = await message_model.getConversationHistory(userId, req.params.conversationKey, {
@@ -214,10 +203,7 @@ const getConversationByKey = async (req: ICustomRequest, res: Response, next: Ne
  */
 const getMessageMedia = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user?.id;
-    if (!userId) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
-    }
+    const userId = authenticatedUserId(req);
 
     const namespace = req.params.namespace as TDmMediaNamespace;
     const { filename } = req.params;
@@ -265,10 +251,7 @@ const getMessageMedia = async (req: ICustomRequest, res: Response, next: NextFun
  */
 const markConversationAsRead = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user?.id;
-    if (!userId) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
-    }
+    const userId = authenticatedUserId(req);
 
     const result = await message_model.markConversationAsRead(userId, req.params.userId);
     return sendResponse.success(res, result, 200);
@@ -286,10 +269,7 @@ const markConversationAsRead = async (req: ICustomRequest, res: Response, next: 
  */
 const markMessageAsRead = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user?.id;
-    if (!userId) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
-    }
+    const userId = authenticatedUserId(req);
 
     const result = await message_model.markMessageAsRead(userId, req.params.messageId);
     return sendResponse.success(res, result, 200);
@@ -309,10 +289,7 @@ const markMessageAsRead = async (req: ICustomRequest, res: Response, next: NextF
  */
 const deleteMessage = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user?.id;
-    if (!userId) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
-    }
+    const userId = authenticatedUserId(req);
 
     const result = await message_model.softDeleteMessage(userId, req.params.messageId);
     return sendResponse.success(res, result, 200);
@@ -331,10 +308,7 @@ const deleteMessage = async (req: ICustomRequest, res: Response, next: NextFunct
  */
 const getRequests = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user?.id;
-    if (!userId) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
-    }
+    const userId = authenticatedUserId(req);
 
     const { limit, cursor, direction } = parsePaginationQuery(req);
     const result = await message_model.getMessageRequests(userId, { limit, cursor, direction });
@@ -353,10 +327,7 @@ const getRequests = async (req: ICustomRequest, res: Response, next: NextFunctio
  */
 const acceptRequest = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user?.id;
-    if (!userId) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
-    }
+    const userId = authenticatedUserId(req);
 
     const result = await message_model.acceptMessageRequest(userId, req.params.userId);
     return sendResponse.success(res, result, 200);
@@ -374,10 +345,7 @@ const acceptRequest = async (req: ICustomRequest, res: Response, next: NextFunct
  */
 const declineRequest = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user?.id;
-    if (!userId) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
-    }
+    const userId = authenticatedUserId(req);
 
     const result = await message_model.declineMessageRequest(userId, req.params.userId);
     return sendResponse.success(res, result, 200);
@@ -394,10 +362,7 @@ const declineRequest = async (req: ICustomRequest, res: Response, next: NextFunc
  */
 const getBlocks = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user?.id;
-    if (!userId) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
-    }
+    const userId = authenticatedUserId(req);
 
     const { limit, cursor, direction } = parsePaginationQuery(req);
     const result = await message_model.listBlockedUsers(userId, { limit, cursor, direction });
@@ -416,10 +381,7 @@ const getBlocks = async (req: ICustomRequest, res: Response, next: NextFunction)
  */
 const blockUser = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user?.id;
-    if (!userId) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
-    }
+    const userId = authenticatedUserId(req);
 
     const result = await message_model.blockUser(userId, req.params.userId);
     return sendResponse.success(res, result, 200);
@@ -436,10 +398,7 @@ const blockUser = async (req: ICustomRequest, res: Response, next: NextFunction)
  */
 const unblockUser = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user?.id;
-    if (!userId) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401);
-    }
+    const userId = authenticatedUserId(req);
 
     const result = await message_model.unblockUser(userId, req.params.userId);
     return sendResponse.success(res, result, 200);

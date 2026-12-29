@@ -4,6 +4,7 @@ import { IPaginatedResult } from '../interfaces/IPagination.js';
 import { TFriend, TUnknownUser, TUser } from '../types/users.js';
 import { createPaginationResult, getCursorPaginationOptions } from '../utilities/pagination.js';
 import { sendResponse } from '../utilities/response.js';
+import { authenticatedUserId } from '../utilities/auth-helpers.js';
 import { user_model } from './factory.js';
 
 // ───── USER LOOKUP ──────────────────────────────
@@ -78,11 +79,7 @@ const update = async (req: ICustomRequest, res: Response, next: NextFunction) =>
     const { user_id } = req.params;
     const userData = req.body;
 
-    const logged_in_user_id = req.user?.id;
-    if (!logged_in_user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED', 401);
-    }
-
+    const logged_in_user_id = authenticatedUserId(req);
     if (logged_in_user_id !== user_id) {
       return sendResponse.error(res, 'You are not authorized to update this user', 403);
     }
@@ -102,11 +99,7 @@ const update = async (req: ICustomRequest, res: Response, next: NextFunction) =>
 const deleteUser = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
     const { user_id } = req.params;
-    const logged_in_user_id = req.user?.id;
-
-    if (!logged_in_user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED', 401);
-    }
+    const logged_in_user_id = authenticatedUserId(req);
 
     if (logged_in_user_id !== user_id) {
       return sendResponse.error(res, 'You are not authorized to delete this user', 403);
@@ -127,12 +120,8 @@ const deleteUser = async (req: ICustomRequest, res: Response, next: NextFunction
  * @returns 200 with a list of unknown users, 400 if the request carries no user
  */
 const getUnknownUsers = async (req: ICustomRequest, res: Response, next: NextFunction) => {
-  const user_id = req.user?.id;
-
-  if (!user_id) {
-    return sendResponse.error(res, 'User ID is required', 400);
-  }
   try {
+    const user_id = authenticatedUserId(req);
     const unknowns = await user_model.getUnknowns(user_id);
     return sendResponse.success<TUnknownUser[]>(res, unknowns);
   } catch (error) {

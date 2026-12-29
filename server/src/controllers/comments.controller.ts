@@ -3,6 +3,7 @@ import { ICustomRequest } from '../interfaces/ICustomRequest.js';
 import CommentModel from '../models/comments.js';
 import { IComment } from '../types/comments.js';
 import { sendResponse } from '../utilities/response.js';
+import { authenticatedUserId } from '../utilities/auth-helpers.js';
 
 const comment_model = new CommentModel();
 
@@ -14,11 +15,7 @@ const comment_model = new CommentModel();
  */
 const createComment = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'User Authentication Required', 401);
-    }
-
+    const user_id = authenticatedUserId(req);
     const { post_id, content, parent_comment_id } = req.body;
 
     const comment: IComment = {
@@ -41,11 +38,7 @@ const createComment = async (req: ICustomRequest, res: Response, next: NextFunct
  */
 const updateComment = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'User authentication required', 401);
-    }
-
+    const user_id = authenticatedUserId(req);
     const commentId = req.params.comment_id;
     const { content } = req.body;
 
@@ -63,11 +56,7 @@ const updateComment = async (req: ICustomRequest, res: Response, next: NextFunct
  */
 const deleteComment = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-
-    if (!user_id) {
-      return sendResponse.error(res, 'User authentication required', 401);
-    }
+    const user_id = authenticatedUserId(req);
 
     const commentId = req.params.comment_id;
 

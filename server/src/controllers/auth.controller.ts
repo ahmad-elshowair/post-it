@@ -9,8 +9,8 @@ import {
   validateAuthToken,
   validateFingerprint,
 } from '../utilities/auth-helpers.js';
-import { AppError } from '../utilities/appError.js';
 import { sendResponse } from '../utilities/response.js';
+import { authenticatedUserId } from '../utilities/auth-helpers.js';
 import {
   calculateExpirationDate,
   clearAuthCookies,
@@ -173,11 +173,7 @@ const checkTokenStatus = async (userId: string, fingerprintHash: string) => {
  */
 const logout = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user?.id;
-
-    if (!userId) {
-      return next(new AppError('Unauthorized: User ID is Missing!', 401));
-    }
+    const userId = authenticatedUserId(req);
 
     try {
       await user_model.updateOnlineStatus(userId, false);

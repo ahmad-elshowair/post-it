@@ -5,6 +5,7 @@ import { report_model } from './factory.js';
 import { ICustomRequest } from '../interfaces/ICustomRequest.js';
 import { AppError } from '../utilities/appError.js';
 import { sendResponse } from '../utilities/response.js';
+import { authenticatedUserId } from '../utilities/auth-helpers.js';
 import { TargetType, ReportStatus } from '../types/report.js';
 
 type ModerationAction = 'report.dismiss' | 'report.resolve';
@@ -28,11 +29,7 @@ const handleModerationAction = (
     try {
       const { id } = req.params;
       const { resolution_note } = req.body;
-      const actorId = req.user?.id;
-
-      if (!actorId) {
-        return sendResponse.error(res, 'Authentication required', 401);
-      }
+      const actorId = authenticatedUserId(req);
 
       const connection = await pool.connect();
       try {
@@ -86,11 +83,7 @@ const handleModerationAction = (
 const createReport = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
     const { target_type, target_id, reason, description } = req.body;
-    const reporterId = req.user?.id;
-
-    if (!reporterId) {
-      return sendResponse.error(res, 'Authentication required', 401);
-    }
+    const reporterId = authenticatedUserId(req);
 
     const exists = await report_model.targetExists(target_type as TargetType, target_id as string);
     if (!exists) {

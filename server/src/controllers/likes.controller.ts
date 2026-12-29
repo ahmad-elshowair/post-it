@@ -2,6 +2,7 @@ import { NextFunction, Response } from 'express';
 import { ICustomRequest } from '../interfaces/ICustomRequest.js';
 import { Like } from '../types/like.js';
 import { sendResponse } from '../utilities/response.js';
+import { authenticatedUserId } from '../utilities/auth-helpers.js';
 import { like_model } from './factory.js';
 
 /**
@@ -10,10 +11,7 @@ import { like_model } from './factory.js';
  */
 const handleLike = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
+    const user_id = authenticatedUserId(req);
     const like: Like = {
       user_id,
       post_id: req.params.post_id,
@@ -35,11 +33,7 @@ const handleLike = async (req: ICustomRequest, res: Response, next: NextFunction
  */
 const checkIfLiked = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
-
+    const user_id = authenticatedUserId(req);
     const post_id = req.params.post_id;
 
     const result = await like_model.checkIfLiked(user_id, post_id);

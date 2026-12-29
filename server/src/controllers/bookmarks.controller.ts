@@ -4,6 +4,7 @@ import { IPaginatedResult } from '../interfaces/IPagination.js';
 import { TBookmark } from '../types/bookmark.js';
 import { createPaginationResult, getCursorPaginationOptions } from '../utilities/pagination.js';
 import { sendResponse } from '../utilities/response.js';
+import { authenticatedUserId } from '../utilities/auth-helpers.js';
 import { bookmark_model } from './factory.js';
 
 // ───── BOOKMARK TOGGLE ──────────────────────────────
@@ -15,11 +16,7 @@ import { bookmark_model } from './factory.js';
  */
 const toggle = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
-
+    const user_id = authenticatedUserId(req);
     const post_id = req.params.post_id;
 
     const result = await bookmark_model.toggle(user_id, post_id);
@@ -64,11 +61,7 @@ const toggle = async (req: ICustomRequest, res: Response, next: NextFunction) =>
  */
 const getBookmarks = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
-
+    const user_id = authenticatedUserId(req);
     const options = getCursorPaginationOptions(req);
     options.originalLimit = Math.min(options.originalLimit, 50);
     options.limit = options.originalLimit + 1;
@@ -101,11 +94,7 @@ const getBookmarks = async (req: ICustomRequest, res: Response, next: NextFuncti
  */
 const checkBookmark = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
-
+    const user_id = authenticatedUserId(req);
     const post_id = req.params.post_id;
 
     const result = await bookmark_model.isBookmarked(user_id, post_id);

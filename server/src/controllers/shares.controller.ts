@@ -6,6 +6,7 @@ import { AppError } from '../utilities/appError.js';
 import { classifyPgError } from '../utilities/pgError.js';
 import { createPaginationResult, getCursorPaginationOptions } from '../utilities/pagination.js';
 import { sendResponse } from '../utilities/response.js';
+import { authenticatedUserId } from '../utilities/auth-helpers.js';
 import { share_model } from './factory.js';
 
 // ───── SHARE & UNSHARE ──────────────────────────────
@@ -18,11 +19,7 @@ import { share_model } from './factory.js';
  */
 const sharePost = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
-
+    const user_id = authenticatedUserId(req);
     const post_id = req.params.post_id;
     const commentary = req.body?.commentary ?? null;
 
@@ -56,11 +53,7 @@ const sharePost = async (req: ICustomRequest, res: Response, next: NextFunction)
  */
 const unsharePost = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
-
+    const user_id = authenticatedUserId(req);
     const post_id = req.params.post_id;
 
     const result = await share_model.unshare(user_id, post_id);
@@ -81,11 +74,6 @@ const unsharePost = async (req: ICustomRequest, res: Response, next: NextFunctio
  */
 const getPostSharers = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
-
     const post_id = req.params.post_id;
 
     const options = getCursorPaginationOptions(req);
@@ -120,11 +108,7 @@ const getPostSharers = async (req: ICustomRequest, res: Response, next: NextFunc
  */
 const checkShareStatus = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
-    const user_id = req.user?.id;
-    if (!user_id) {
-      return sendResponse.error(res, 'UNAUTHENTICATED!', 401, 'USER ID IS REQUIRED!');
-    }
-
+    const user_id = authenticatedUserId(req);
     const post_id = req.params.post_id;
 
     const result = await share_model.isShared(user_id, post_id);
