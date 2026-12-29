@@ -104,6 +104,7 @@ describe('a pool of one connection', () => {
       user_name: user.user_name,
       email: user.email,
       password: TEST_PASSWORD,
+      current_password: TEST_PASSWORD,
       first_name: 'Renamed',
       last_name: user.last_name ?? 'Last',
     });

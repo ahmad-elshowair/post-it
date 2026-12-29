@@ -77,10 +77,15 @@ export default {
   rate_limit_content_window_ms: Number(process.env.RATE_LIMIT_CONTENT_WINDOW_MS || 60000), // 1 minute
   rate_limit_content_max_requests: Number(process.env.RATE_LIMIT_CONTENT_MAX || 25), // 25 posts/comments per minute
 
+  // ───── UPLOAD LIMITING (ONE TIER OF ITS OWN, PER AUTHENTICATED USER) ──────────────────────────────
+  rate_limit_upload_window_ms: parsePositiveInt(process.env.RATE_LIMIT_UPLOAD_WINDOW_MS, 60000), // 1 minute
+  rate_limit_upload_max_requests: parsePositiveInt(process.env.RATE_LIMIT_UPLOAD_MAX, 10), // 10 uploads per minute
+
   // ───── FILE UPLOAD SETTINGS ──────────────────────────────
   upload_max_size_bytes: Number(process.env.UPLOAD_MAX_SIZE_BYTES || 5242880), // 5MB
   upload_allowed_mimes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
   upload_allowed_folders: ['posts', 'profiles', 'covers'],
+  upload_storage_dir: process.env.UPLOAD_STORAGE_DIR || 'public/images',
 
   // ───── TAG HASHTAG SETTINGS ──────────────────────────────
   tag_trending_window_hours: Number(process.env.TAG_TRENDING_WINDOW_HOURS || 24),

@@ -25,7 +25,7 @@
 
 Additionally, a valid JWT payload lacking `decodedUser.id` is rejected with `403` `{ success: false, message: 'Authentication Failed', error: 'Invalid or Expired Access token' }`, guaranteeing `req.user.id` for all downstream handlers (`FR-031`).
 
-### All 6 `server/src/middlewares/auth/requirePermission.ts` Responses (adding `success: false`)
+### The 5 Refusals of `server/src/middlewares/auth/requirePermission.ts` (adding `success: false`)
 
 | Line | HTTP | `success` (new) | `message` (byte-identical) | `error` (byte-identical) |
 |---|---|---|---|---|
@@ -34,7 +34,8 @@ Additionally, a valid JWT payload lacking `decodedUser.id` is rejected with `403
 | `:30` | `403` | `false` | `'Forbidden'` | `'Insufficient permissions'` |
 | `:44` | `403` | `false` | `'Forbidden'` | `'Insufficient permissions'` |
 | `:49` | `403` | `false` | `'Forbidden'` | `'Insufficient permissions'` |
-| `:56` | `500` | `false` | `'Internal Server Error'` | `'Permission check failed'` |
+
+A failure of the middleware's own (the permission cache or the database throwing) is passed on to the error middleware, which classifies it as everywhere else: a pool checkout that timed out answers `503` with `Retry-After: 5`, anything else `500`, each in the envelope of that middleware (`success`, `status`, `message`). Until Step 8 Phase D the middleware answered `500 { success: false, message: 'Internal Server Error', error: 'Permission check failed' }` itself; that was the sixth row of this table. Changed on 2026-12-28 on Ahmad's answer through the question tool (`spec.md`, Clarifications, Session 2026-12-28 of Phase D).
 
 ### `server/src/utilities/auth-helpers.ts` Responses (adding `success: false` / `success: true`)
 

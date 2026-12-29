@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { ICustomRequest } from '../interfaces/ICustomRequest.js';
 import { IPaginatedResult } from '../interfaces/IPagination.js';
-import { TFriend, TUnknownUser, TUser } from '../types/users.js';
+import { TFriend, TPublicUser, TSafeUser, TUnknownUser } from '../types/users.js';
 import { createPaginationResult, getCursorPaginationOptions } from '../utilities/pagination.js';
 import { sendResponse } from '../utilities/response.js';
 import { authenticatedUserId } from '../utilities/auth-helpers.js';
@@ -30,7 +30,7 @@ export const getUsers = async (req: Request, res: Response, next: NextFunction) 
       paginationOptions.direction === 'previous',
     );
 
-    return sendResponse.success<IPaginatedResult<TUser>>(res, result, 200);
+    return sendResponse.success<IPaginatedResult<TPublicUser>>(res, result, 200);
   } catch (error) {
     console.error('[USER CONTROLLER] getUsers error: ', error);
     next(error);
@@ -45,7 +45,7 @@ const getUserByUsername = async (req: Request, res: Response, next: NextFunction
   try {
     const { user_name } = req.params;
     const user = await user_model.getUserByUsername(user_name);
-    return sendResponse.success<TUser>(res, user, 200);
+    return sendResponse.success<TPublicUser>(res, user, 200);
   } catch (error) {
     console.error('[USER CONTROLLER] getUserByUsername error: ', error);
     next(error);
@@ -53,14 +53,15 @@ const getUserByUsername = async (req: Request, res: Response, next: NextFunction
 };
 
 /**
- * On no route for now; kept for a future endpoint by ID.
+ * On no route for now; kept for a future endpoint by ID. Before it gets one, the row must be projected as
+ * `getUserByUsername` is: the model's read by ID carries the hash, which the session code needs.
  * @returns 200 with the requested user, 404 if no user has that ID
  */
 const getUserById = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { user_id } = req.params;
     const user = await user_model.getUserById(user_id);
-    return sendResponse.success<TUser>(res, user, 200);
+    return sendResponse.success<TPublicUser>(res, user, 200);
   } catch (error) {
     console.error('[USER CONTROLLER] getUserById error: ', error);
     next(error);
@@ -71,8 +72,9 @@ const getUserById = async (req: Request, res: Response, next: NextFunction) => {
 
 /**
  * @route PUT /api/users/update/:user_id
- * @returns 200 with the updated user profile, 401 if unauthenticated, 403 for another user's profile, 404 if no
- *   user has that ID
+ * @returns 200 with the updated user profile, 400 when the password or the email address changes without a
+ *   `current_password`, 401 if unauthenticated or when the `current_password` is wrong, 403 for another user's
+ *   profile, 404 if no user has that ID
  */
 const update = async (req: ICustomRequest, res: Response, next: NextFunction) => {
   try {
@@ -84,7 +86,7 @@ const update = async (req: ICustomRequest, res: Response, next: NextFunction) =>
       return sendResponse.error(res, 'You are not authorized to update this user', 403);
     }
     const updated_user = await user_model.update(user_id, userData);
-    return sendResponse.success<TUser>(res, updated_user, 200);
+    return sendResponse.success<TSafeUser>(res, updated_user, 200);
   } catch (error) {
     console.error('[USER CONTROLLER] update error: ', error);
     next(error);

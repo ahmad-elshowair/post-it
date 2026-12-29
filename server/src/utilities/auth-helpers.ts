@@ -112,6 +112,7 @@ export const handleInvalidToken = (res: Response, reason?: string, userId?: stri
   const statusCode = userId ? 403 : 401;
   clearAuthCookies(res);
   return res.status(statusCode).json({
+    success: false,
     message: `Authentication failed: ${reason}!`,
     authenticated: false,
   });
@@ -132,6 +133,7 @@ export const sendAuthStatusResponse = async (
   if (!userData.success) {
     clearAuthCookies(res);
     return res.status(401).json({
+      success: false,
       message: `Authentication failed: ${userData.error}`,
       authenticated: false,
     });
@@ -145,6 +147,7 @@ export const sendAuthStatusResponse = async (
   );
 
   return res.status(200).json({
+    success: true,
     message: 'Authentication successful: Tokens refreshed and rotated!',
     authenticated: true,
     user: userData.user,

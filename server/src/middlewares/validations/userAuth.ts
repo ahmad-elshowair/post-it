@@ -6,35 +6,46 @@ import db from '../../database/pool.js';
 export const checkLength = (field: string, min: number, message: string): ValidationChain =>
   check(field).isLength({ min }).withMessage(message);
 
-const checkUserNameLength: ValidationChain = checkLength(
-  'user_name',
-  6,
-  'USERNAME MUST BE AT LEAST 6 CHARACTERS LONG !',
-)
+// Trimmed first, so that a length rule holds for the name that is stored and not for the space around it.
+const checkUserNameLength: ValidationChain = check('user_name')
   .trim()
-  .escape();
+  .isLength({ min: 6 })
+  .withMessage('USERNAME MUST BE AT LEAST 6 CHARACTERS LONG !')
+  .isLength({ max: 30 })
+  .withMessage('USERNAME MUST BE AT MOST 30 CHARACTERS LONG !')
+  // The profile route reads a user name back under this alphabet; a name outside it could never be reached.
+  .matches(/^[a-zA-Z0-9_-]+$/)
+  .withMessage('USERNAME MUST USE LETTERS, DIGITS, AN UNDERSCORE OR A HYPHEN ONLY !');
 
-const checkFirstNameLength: ValidationChain = checkLength(
-  'first_name',
-  3,
-  'THE FIRST NAME MUST BE AT LEAST 3 CHARACTERS!',
-)
+const checkFirstNameLength: ValidationChain = check('first_name')
   .trim()
-  .escape();
+  .isLength({ min: 3 })
+  .withMessage('THE FIRST NAME MUST BE AT LEAST 3 CHARACTERS!')
+  .isLength({ max: 50 })
+  .withMessage('THE FIRST NAME MUST BE AT MOST 50 CHARACTERS!');
 
-const checkLastNameLength: ValidationChain = checkLength(
-  'last_name',
-  3,
-  'THE LAST NAME MUST BE AT LEAST 3 CHARACTERS!',
-)
+const checkLastNameLength: ValidationChain = check('last_name')
   .trim()
-  .escape();
+  .isLength({ min: 3 })
+  .withMessage('THE LAST NAME MUST BE AT LEAST 3 CHARACTERS!')
+  .isLength({ max: 50 })
+  .withMessage('THE LAST NAME MUST BE AT MOST 50 CHARACTERS!');
 
 const checkPasswordLength: ValidationChain = checkLength(
   'password',
   6,
   'PASSWORD MUST BE AT LEAST 6 CHARACTERS LONG !',
 );
+
+// The same maximum the profile update sets on a new password: two paths that set one credential agree.
+// Registration only: an account that set a longer password before this rule must still log in.
+const checkPasswordLengthOnRegistration: ValidationChain = checkLength(
+  'password',
+  6,
+  'PASSWORD MUST BE AT LEAST 6 CHARACTERS LONG !',
+)
+  .isLength({ max: 64 })
+  .withMessage('PASSWORD MUST BE AT MOST 64 CHARACTERS LONG !');
 
 const checkIsEmail: ValidationChain = check('email')
   .isEmail()
@@ -78,7 +89,7 @@ const isEmailExist: ValidationChain = check('email').custom(async (email: string
 });
 export const registerValidation = [
   checkIsEmail,
-  checkPasswordLength,
+  checkPasswordLengthOnRegistration,
   checkUserNameLength,
   checkFirstNameLength,
   checkLastNameLength,

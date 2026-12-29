@@ -186,6 +186,56 @@ export const contentCreationLimiter = createRateLimiter(() => ({
   handler: contentLimitHandler,
 }));
 
+// ───── UPLOAD LIMITER ──────────────────────────────
+
+/** Logs a structured warning and answers 429 when a user exceeds the upload limit. */
+export const uploadLimitHandler = (req: Request, res: Response) => {
+  const customReq = req as ICustomRequest;
+  console.warn(
+    JSON.stringify({
+      level: 'warn',
+      message: 'Upload rate limit exceeded',
+      type: 'UPLOAD_LIMIT',
+      ip: req.ip,
+      userId: customReq.user?.id || 'anonymous',
+      path: req.path,
+    }),
+  );
+
+  return sendResponse.error(
+    res,
+    'Upload limit exceeded. Please wait before uploading again.',
+    429,
+    {
+      code: 'UPLOAD_LIMIT_EXCEEDED',
+      retry_after: res.getHeader('Retry-After'),
+    },
+  );
+};
+
+/**
+ * Keyed by user, so it must be mounted after `authorizeUser`. A file costs up to 5 MB, so the tier is tighter
+ * than the one for posts and comments.
+ */
+export const uploadLimiter = createRateLimiter(() => ({
+  windowMs: config.rate_limit_upload_window_ms,
+  max: config.rate_limit_upload_max_requests,
+  standardHeaders: true,
+  legacyHeaders: false,
+  passOnStoreError: true,
+  validate: { keyGeneratorIpFallback: false },
+  keyGenerator: (req: Request) => {
+    const customReq = req as ICustomRequest;
+    return customReq.user?.id || req.ip || 'anonymous';
+  },
+  store: new RedisStore({
+    // @ts-expect-error - ioredis and rate-limit-redis type mismatch
+    sendCommand: safeSendCommand,
+    prefix: 'rl:upload:',
+  }),
+  handler: uploadLimitHandler,
+}));
+
 // ───── TAG SEARCH LIMITER ──────────────────────────────
 
 /** Keyed by IP. */

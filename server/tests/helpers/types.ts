@@ -146,9 +146,10 @@ export type TBookmarkRow = {
   created_at: Date | string;
 };
 
-// `inject('mediaDir')` is typed from here; tests/helpers/globalSetup.ts provides the value.
+// `inject('mediaDir')` and `inject('uploadDir')` are typed from here; tests/helpers/globalSetup.ts provides both.
 declare module 'vitest' {
   interface ProvidedContext {
     mediaDir: string;
+    uploadDir: string;
   }
 }

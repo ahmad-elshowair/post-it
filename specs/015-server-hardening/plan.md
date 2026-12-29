@@ -99,7 +99,7 @@ server/
 │   │   └── build-update-query.ts           # RETURNING SELF_USER_COLUMNS, TUpdateUserInput (no current_password)
 │   ├── middlewares/
 │   │   ├── auth.ts                         # success: false on all 8 responses + require decodedUser.id
-│   │   ├── auth/requirePermission.ts       # success: false on all 6 responses
+│   │   ├── auth/requirePermission.ts       # success: false on its 5 refusals; its own failure goes to the error middleware
 │   │   ├── error.ts                        # Retry-After: 5 header on classified 503 responses
 │   │   ├── rateLimiter.ts                  # uploadLimitHandler + uploadLimiter
 │   │   └── validations/

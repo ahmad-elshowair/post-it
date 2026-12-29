@@ -19,6 +19,7 @@ const authorizeUser = (req: ICustomRequest, res: Response, next: NextFunction) =
     if (!token) {
       console.error(` No token found in the cookies (${accessTokenName}) or Authorization header`);
       return res.status(401).json({
+        success: false,
         message: 'Authentication Required',
         error: 'Access Token is missing!',
       });
@@ -26,10 +27,12 @@ const authorizeUser = (req: ICustomRequest, res: Response, next: NextFunction) =
 
     const decodedUser = verifyAccessToken(token);
 
-    if (!decodedUser) {
+    // A verified token without a user id would leave every handler without an identity.
+    if (!decodedUser?.id) {
       console.error('Token verification failed - invalid or expired token');
 
       return res.status(403).json({
+        success: false,
         message: 'Authentication Failed',
         error: 'Invalid or Expired Access token',
       });
@@ -44,6 +47,7 @@ const authorizeUser = (req: ICustomRequest, res: Response, next: NextFunction) =
       if (!fingerprint || hashFingerprint(fingerprint) !== decodedUser.fingerprint) {
         console.warn(`Potential token theft detected for user ID: ${decodedUser.id}`);
         return res.status(403).json({
+          success: false,
           message: 'Authentication Failed',
           error: 'Fingerprint Mismatch!',
         });
@@ -70,6 +74,7 @@ const authorizeUser = (req: ICustomRequest, res: Response, next: NextFunction) =
       if (!csrfToken || typeof csrfToken !== 'string') {
         console.error('CSRF validation failed - missing or invalid format in header');
         return res.status(403).json({
+          success: false,
           message: 'Authentication failed',
           error: 'Missing or Invalid CSRF token format!',
         });
@@ -78,6 +83,7 @@ const authorizeUser = (req: ICustomRequest, res: Response, next: NextFunction) =
       if (!storedCsrfToken) {
         console.error('CSRF validation failed - missing cookie');
         return res.status(403).json({
+          success: false,
           message: 'Authentication failed',
           error: 'Missing CSRF cookie!',
         });
@@ -92,6 +98,7 @@ const authorizeUser = (req: ICustomRequest, res: Response, next: NextFunction) =
         if (!tokenMatch) {
           console.error('CSRF validation failed - token mismatch');
           return res.status(403).json({
+            success: false,
             message: 'Authentication failed',
             error: 'CSRF token mismatch!',
           });
@@ -99,6 +106,7 @@ const authorizeUser = (req: ICustomRequest, res: Response, next: NextFunction) =
       } catch (error) {
         console.error('CSRF validation error: ', error);
         return res.status(403).json({
+          success: false,
           message: 'Authentication failed',
           error: 'Failed to verify CSRF token!',
         });
@@ -111,6 +119,7 @@ const authorizeUser = (req: ICustomRequest, res: Response, next: NextFunction) =
   } catch (error) {
     console.error('Authentication error: ', error);
     return res.status(403).json({
+      success: false,
       message: 'Authentication Failed',
       error: 'Invalid Access token',
     });

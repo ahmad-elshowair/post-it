@@ -3,19 +3,21 @@ import cors from 'cors';
 import express, { Application, Request, Response } from 'express';
 import helmet from 'helmet';
 import morgan from 'morgan';
-import path from 'path';
-import { fileURLToPath } from 'url';
 import config from './configs/config.js';
 import errorMiddleware from './middlewares/error.js';
 import routes from './routes/index.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+import { resolveUploadStorageRoot } from './utilities/uploadValidation.js';
 
 const app: Application = express();
 
 // ───── GLOBAL MIDDLEWARE ──────────────────────────────
 
-app.use('/api/images', express.static(path.join(__dirname, '../public/images')));
+// Mounted before helmet, so the header helmet sets everywhere else is set here by hand.
+app.use('/api/images', (_req: Request, res: Response, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  next();
+});
+app.use('/api/images', express.static(resolveUploadStorageRoot()));
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));

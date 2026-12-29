@@ -19,6 +19,15 @@ export type TUser = {
   marital_status?: string;
 };
 
+/** A user as the API returns the row to its own holder: no password hash. */
+export type TSafeUser = Omit<TUser, 'password'>;
+
+/** A user as the API returns the row to any other signed-in user: no password hash and no email address. */
+export type TPublicUser = Omit<TUser, 'password' | 'email'>;
+
+/** What the profile update accepts: the columns it may set, plus the proof of the current password. */
+export type TUpdateUserInput = Partial<TUser> & { current_password?: string };
+
 export type TLoginCredentials = Pick<TUser, 'email' | 'password'>;
 
 export type TUnknownUser = Pick<

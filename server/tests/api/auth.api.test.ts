@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import request from 'supertest';
 import type { Response, Test } from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -5,8 +6,8 @@ import app from '../../src/app.js';
 import { refresh_token_model } from '../../src/controllers/factory.js';
 import { hashFingerprint } from '../../src/utilities/tokens.js';
 import passwords from '../../src/utilities/passwords.js';
-import { apiClient, standardError } from '../helpers/api.js';
-import { queryOne, useTestDatabase } from '../helpers/db.js';
+import { apiClient, carriesPasswordHash, standardError } from '../helpers/api.js';
+import { queryOne, queryRows, useTestDatabase } from '../helpers/db.js';
 import { TEST_PASSWORD, createUser, grantRole } from '../helpers/fixtures.js';
 
 // ───── AUTH API ──────────────────────────────
@@ -75,6 +76,7 @@ describe('POST /api/auth/login', () => {
         fingerprint: expect.any(String),
       },
     });
+    expect(carriesPasswordHash(response.body)).toBe(false);
     expect(cookieValue(response, 'refresh_token')).toEqual(expect.any(String));
   });
 
@@ -168,6 +170,7 @@ describe('a consumed refresh token presented again', () => {
 
     expect(replay.status).toBe(403);
     expect(replay.body).toEqual({
+      success: false,
       message: 'Authentication failed: Token has been revoked or expired!!',
       authenticated: false,
     });
@@ -189,9 +192,144 @@ describe('a consumed refresh token presented again', () => {
 
     expect(replay.status).toBe(403);
     expect(replay.body).toEqual({
+      success: false,
       message: 'Authentication failed: Token has been revoked or not found in database!!',
       authenticated: false,
     });
     expect(await activeSessions(userId)).toBe(0);
+  });
+});
+
+describe('GET /api/auth/is-authenticated', () => {
+  it('answers 200 with success true, the user and the rotated session', async () => {
+    const user = await createUser();
+    const session = await signIn(user.email);
+
+    const response = await request(app)
+      .get('/api/auth/is-authenticated')
+      .set('Authorization', `Bearer ${session.accessToken}`)
+      .set('x-fingerprint', session.fingerprint)
+      .set('Cookie', `refresh_token=${session.refreshToken}; x-fingerprint=${session.fingerprint}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      success: true,
+      message: 'Authentication successful: Tokens refreshed and rotated!',
+      authenticated: true,
+      user: {
+        user_id: user.user_id,
+        email: user.email,
+        is_admin: false,
+        user_name: user.user_name,
+        first_name: user.first_name,
+        last_name: user.last_name,
+        picture: '',
+        cover: '',
+      },
+      csrf: expect.stringMatching(/^[0-9a-f]{64}$/),
+      fingerprint: expect.any(String),
+      expiresAt: expect.any(String),
+    });
+    expect(carriesPasswordHash(response.body)).toBe(false);
+  });
+});
+
+describe('POST /api/auth/register', () => {
+  const registrationOf = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    user_name: `user_${randomBytes(6).toString('hex')}`,
+    email: `${randomBytes(8).toString('hex')}@example.com`,
+    password: TEST_PASSWORD,
+    first_name: 'First',
+    last_name: 'Last',
+    ...overrides,
+  });
+
+  const register = (overrides: Record<string, unknown> = {}): Test =>
+    apiClient(app).post('/api/auth/register').send(registrationOf(overrides));
+
+  const storedNamesOf = async (
+    userName: string,
+  ): Promise<{ first_name: string; last_name: string } | null> =>
+    queryOne<{ first_name: string; last_name: string }>(
+      'SELECT first_name, last_name FROM users WHERE user_name = $1',
+      [userName],
+    );
+
+  it('stores a first name and a last name as typed, with the apostrophe and the ampersand', async () => {
+    const userName = `obrien_${randomBytes(4).toString('hex')}`;
+
+    const response = await register({
+      user_name: userName,
+      first_name: "O'Brien",
+      last_name: 'Tom & Jerry',
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body.data.user).toMatchObject({
+      user_name: userName,
+      first_name: "O'Brien",
+      last_name: 'Tom & Jerry',
+    });
+    expect(await storedNamesOf(userName)).toEqual({
+      first_name: "O'Brien",
+      last_name: 'Tom & Jerry',
+    });
+    expect(carriesPasswordHash(response.body)).toBe(false);
+  });
+
+  it('stores a name without the whitespace around it', async () => {
+    const userName = `padded_${randomBytes(4).toString('hex')}`;
+
+    const response = await register({ user_name: `  ${userName}  `, first_name: '  Ann  ' });
+
+    expect(response.status).toBe(201);
+    expect(await storedNamesOf(userName)).toEqual({ first_name: 'Ann', last_name: 'Last' });
+  });
+
+  it.each([
+    { name: 'a user name with a space', overrides: { user_name: 'bad name' } },
+    { name: 'a user name with a dot', overrides: { user_name: 'name.dot' } },
+    { name: 'a user name of 31 characters', overrides: { user_name: 'a'.repeat(31) } },
+    { name: 'a user name of 5 characters', overrides: { user_name: 'a'.repeat(5) } },
+    { name: 'a first name of 51 characters', overrides: { first_name: 'f'.repeat(51) } },
+    { name: 'a last name of 51 characters', overrides: { last_name: 'l'.repeat(51) } },
+    { name: 'a password of 65 characters', overrides: { password: 'p'.repeat(65) } },
+  ])('answers 400 to $name, and stores nothing', async ({ overrides }) => {
+    const response = await register(overrides);
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ success: false });
+    expect(await queryRows('SELECT user_id FROM users')).toHaveLength(0);
+  });
+
+  it.each([
+    { name: 'a user name of exactly 30 characters', overrides: { user_name: 'a'.repeat(30) } },
+    {
+      name: 'a first name and a last name of exactly 50 characters',
+      overrides: { first_name: 'f'.repeat(50), last_name: 'l'.repeat(50) },
+    },
+    { name: 'a password of exactly 64 characters', overrides: { password: 'p'.repeat(64) } },
+    {
+      name: 'a user name with an underscore and a hyphen',
+      overrides: { user_name: 'under_score-9' },
+    },
+  ])('accepts $name', async ({ overrides }) => {
+    const response = await register(overrides);
+
+    expect(response.status).toBe(201);
+    expect(await queryRows('SELECT user_id FROM users')).toHaveLength(1);
+  });
+
+  it('lets an account registered before these rules log in with its long name and its long password', async () => {
+    const legacyPassword = 'L'.repeat(80);
+    const user = await createUser({
+      user_name: 'legacy_user_with_a_name_longer_than_thirty_characters',
+      password: passwords.hashPassword(legacyPassword),
+    });
+
+    const response = await login(user.email, legacyPassword);
+
+    expect(response.status).toBe(200);
+    expect(carriesPasswordHash(response.body)).toBe(false);
   });
 });

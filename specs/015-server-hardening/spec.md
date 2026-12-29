@@ -52,6 +52,11 @@ The tech lead supplied five user stories. They are kept below in the tech lead's
 - Fix the client on this branch, in a commit of its own after Phase B, with the spec corrected? → Yes (Ahmad, through the question tool). → `axiosInstance.ts` leaves a `401` from `/auth/login` to the caller; Scope Boundaries, Assumptions and Facts corrected here, and `plan.md`, `tasks.md` and `contracts/error-and-auth-envelopes.md` with them.
 - For Phase D: the same interceptor meets the `401` of a wrong `current_password` on `PUT /api/users/update/:user_id` (`FR-037`) and needs that route in the exception too.
 
+### Session 2026-12-28 (Step 8, Phase D: a failure inside the permission check, and the client on the profile update)
+
+- The route of the session above: `FR-037` answers a wrong `current_password` with `401` on `PUT /api/users/update/:user_id`, and the interceptor would have read it as an expired session. The route joins the exception of `/auth/login` in the Phase D commit (`client/src/api/axiosInstance.ts`); the client was type-checked and linted, not run in a browser.
+- `FR-023` lists six responses of `server/src/middlewares/auth/requirePermission.ts`. The sixth is gone: it was a `500 'Permission check failed'` the middleware sent itself when the permission cache or the database threw. Pass the failure to the error middleware instead? → Yes (Ahmad, through the question tool). → The error middleware classifies it as on every other route (a pool checkout that timed out is `503` with `Retry-After: 5`, anything else `500`), each with `success: false` and `message` as this requirement asks. The five refusals keep their envelope; `contracts/error-and-auth-envelopes.md` and `plan.md` say so.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Timestamps That Do Not Move (Priority: P1)

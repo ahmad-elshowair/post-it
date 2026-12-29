@@ -8,6 +8,7 @@ import { PreflightError, checkTestDatabase } from './preflight.js';
 // ───── GLOBAL SETUP ──────────────────────────────
 
 const MEDIA_DIR_PREFIX = 'post-it-test-';
+const UPLOAD_DIR_PREFIX = 'post-it-test-uploads-';
 
 // Vitest prints its own report after this, and the fail-closed reporter repeats the block as the last lines.
 const reportStartupFailure = (error: unknown): void => {
@@ -24,7 +25,7 @@ const reportStartupFailure = (error: unknown): void => {
 /**
  * Run once per run, in the main process: refuse a machine that is not ready, then isolate what the run writes.
  * @param project - carries the provided context to every test file
- * @returns the teardown that removes the per-run media folder
+ * @returns the teardown that removes the per-run media and upload folders
  */
 export default async function globalSetup(project: TestProject): Promise<() => Promise<void>> {
   try {
@@ -34,10 +35,18 @@ export default async function globalSetup(project: TestProject): Promise<() => P
     throw error;
   }
 
+  // Siblings, not a parent and a child: the message tests empty the media folder after every case.
   const mediaDir = await mkdtemp(join(tmpdir(), MEDIA_DIR_PREFIX));
+  const uploadDir = await mkdtemp(join(tmpdir(), UPLOAD_DIR_PREFIX));
 
   process.env.DM_STORAGE_DIR = mediaDir;
+  process.env.UPLOAD_STORAGE_DIR = uploadDir;
   project.provide('mediaDir', mediaDir);
+  project.provide('uploadDir', uploadDir);
 
-  return async () => rm(mediaDir, { recursive: true, force: true });
+  return async () => {
+    await Promise.all(
+      [mediaDir, uploadDir].map((folder) => rm(folder, { recursive: true, force: true })),
+    );
+  };
 }
