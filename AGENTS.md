@@ -1,6 +1,6 @@
 # post-it Development Guidelines
 
-Auto-generated from all feature plans. Last updated: 2026-12-28
+Auto-generated from all feature plans. Last updated: 2027-01-01
 
 ## Active Technologies
 
@@ -110,7 +110,8 @@ A comment says what the code cannot. It never repeats what a name, a type or a s
 <!-- SPECKIT START -->
 ## Active Feature Plan
 
-- **Current plan**: [`specs/015-server-hardening/tasks.md`](specs/015-server-hardening/tasks.md) — Server Hardening & Known Gaps on branch `015-server-hardening` (37 FRs, 19 SCs, 0 `[NEEDS CLARIFICATION]` markers, 102/102 checklist items verified, 49 tasks across Phases A–E, 20/20 `analyze.md` findings resolved). All Phases A–E (`T001–T049`) are complete; constitution is at v1.7.0.
+- **No plan in progress.** [`specs/015-server-hardening/`](specs/015-server-hardening/spec.md) — Server Hardening & Known Gaps — is complete and merged into `main` (PR #19, `1597356`, 2026-12-29): 37 FRs, 19 SCs, 0 `[NEEDS CLARIFICATION]` markers, 102/102 checklist items verified, 49/49 tasks across Phases A–E, 20/20 `analyze.md` findings resolved; constitution is at v1.7.0. `post_it` and `post_it_test` carry its two migrations.
+- **Next**: spec 013 — Notifications, 0/12; Step 0 (Pre-Spec Audit) from `playbook/spec-kit-database-upgrade/spec-013-notifications.md`. No `specs/013-notifications/` folder and no branch exist yet.
 <!-- SPECKIT END -->
 
 <!-- MANUAL ADDITIONS START -->
